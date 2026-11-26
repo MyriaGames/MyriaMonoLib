@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Myria.World: the real-time world simulation (navmesh, spawning, monster AI, combat rules)
+       shared by the Mono client (offline, in-process host) and the Mono realm server
+       (authoritative host). See ../docs/SERVER_MODEL.md, "Plan for option A".
+       Must stay free of MonoGame/graphics: math is System.Numerics, game data comes from Lib. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Myria.World</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Myria.Lib\Myria.Lib.Core\Myria.Lib.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Myria.Mono.Tests" />
+  </ItemGroup>
+
+</Project>
