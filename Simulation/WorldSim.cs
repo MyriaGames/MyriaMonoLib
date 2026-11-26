@@ -1,0 +1,428 @@
+using System.Numerics;
+using Myria.Lib.Core.Entities.Characters;
+using Myria.Lib.Core.Entities.Maps;
+using Myria.Lib.Core.Entities.Skills;
+using Myria.Lib.Core.Systems.Enums;
+using Myria.World.Combat;
+using Myria.World.Monsters;
+using Myria.World.Navigation;
+using Myria.World.Spawning;
+
+namespace Myria.World.Simulation;
+
+/// <summary>Outcome of asking to use a skill.</summary>
+public enum SkillUse { Cast, Queued, NotReady, NotEnoughMana, NoTarget, Unavailable }
+
+/// <summary>
+/// The real-time world simulation host (P0, option A): players, the monsters around them, movement,
+/// combat, death and mana regen, advanced by <see cref="Tick"/>. Frontends only send intents
+/// (move, target, attack, skill, teleport, respawn) and read state plus <see cref="DrainEvents"/>.
+/// The Mono client runs one in-process for offline play; the Mono realm will run the same class
+/// authoritatively with many players.
+///
+/// Monsters are spawned per navmesh face the first time someone needs them and only advance on
+/// faces where a player stands (the same "only nearby monsters move" behaviour as before, and the
+/// natural unit for interest management later).
+/// </summary>
+public sealed class WorldSim
+{
+    private readonly NavMesh _mesh;
+    private readonly SpawnZoneLayout _layout;
+    private readonly Func<int, Room?> _roomById;
+    private readonly Func<Character, Room, bool> _canEnter;
+    private readonly Func<bool> _isNight;
+    private readonly Random _rng;
+
+    private readonly Dictionary<int, SimPlayer> _players = new();
+    private readonly Dictionary<int, List<SimMonster>> _faceMonsters = new();
+    private readonly List<SimEvent> _events = new();
+
+    /// <param name="roomById">Room for a room id, or null.</param>
+    /// <param name="canEnter">Whether a character meets a room's access requirements.</param>
+    /// <param name="isNight">Open plains (grass/dirt faces) only spawn monsters at night.</param>
+    /// <param name="rng">Randomness for spawns and combat rolls; seed it for reproducible runs.</param>
+    public WorldSim(NavMesh mesh, SpawnZoneLayout layout, Func<int, Room?> roomById,
+                    Func<Character, Room, bool> canEnter, Func<bool> isNight, Random? rng = null)
+    {
+        _mesh     = mesh;
+        _layout   = layout;
+        _roomById = roomById;
+        _canEnter = canEnter;
+        _isNight  = isNight;
+        _rng      = rng ?? Random.Shared;
+    }
+
+    public NavMesh Mesh => _mesh;
+
+    // ── Players ───────────────────────────────────────────────────────────────
+
+    public SimPlayer AddPlayer(int id, Character character, Vector2 position)
+    {
+        var p = new SimPlayer(id, character, position, _mesh.FindFaceIndex(position));
+        _players[id] = p;
+        return p;
+    }
+
+    public void RemovePlayer(int id) => _players.Remove(id);
+
+    public SimPlayer? GetPlayer(int id) => _players.GetValueOrDefault(id);
+
+    public IEnumerable<SimPlayer> Players => _players.Values;
+
+    // ── Monsters ──────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// The monsters living on a face, spawning them on first request. Open plains (grass/dirt) have
+    /// none by day, and that isn't cached: it's checked again on every request, so they appear once
+    /// night falls.
+    /// </summary>
+    public IReadOnlyList<SimMonster> MonstersOnFace(int face)
+    {
+        if (face < 0) return [];
+        if (_faceMonsters.TryGetValue(face, out var existing)) return existing;
+
+        var navFace = _mesh.Faces[face];
+        if (navFace.Terrain is "grass" or "dirt" && !_isNight()) return [];
+
+        var list = new List<SimMonster>();
+        if (navFace.RoomId is int roomId && _roomById(roomId) is { HasMonsters: true } room)
+            foreach (var s in MonsterSpawner.Spawn(_mesh, face, room, _layout.GetZones(face), _rng))
+                list.Add(new SimMonster(s.Template, s.Position, s.FaceIndex));
+
+        _faceMonsters[face] = list;
+        return list;
+    }
+
+    // ── Intents ───────────────────────────────────────────────────────────────
+
+    /// <summary>Manual movement direction for the next ticks (zero to stop). Moving by hand cancels
+    /// auto-attack, as before; a skill the player is walking toward still takes priority.</summary>
+    public void SetMoveDirection(int id, Vector2 direction)
+    {
+        if (!_players.TryGetValue(id, out var p)) return;
+        p.MoveDirection = direction.LengthSquared() > 0.0001f ? Vector2.Normalize(direction) : Vector2.Zero;
+        if (p.MoveDirection != Vector2.Zero) p.AutoAttacking = false;
+    }
+
+    public void SetTarget(int id, SimMonster? target)
+    {
+        if (_players.TryGetValue(id, out var p) && !p.IsDead) p.Target = target;
+    }
+
+    /// <summary>Starts auto-attacking the current target, first swing right away.</summary>
+    public void StartAutoAttack(int id)
+    {
+        if (!_players.TryGetValue(id, out var p) || p.IsDead) return;
+        p.AutoAttacking   = true;
+        p.AutoAttackTimer = 0f;
+    }
+
+    public void StopAutoAttack(int id)
+    {
+        if (_players.TryGetValue(id, out var p)) p.AutoAttacking = false;
+    }
+
+    /// <summary>
+    /// Uses a skill: casts it now if possible, or (single-target, out of range) queues it and walks
+    /// toward the target, casting on arrival.
+    /// </summary>
+    public SkillUse UseSkill(int id, Skill skill)
+    {
+        if (!_players.TryGetValue(id, out var p) || p.IsDead) return SkillUse.Unavailable;
+        if (p.CooldownsMutable.ContainsKey(skill.Id)) return SkillUse.NotReady;
+        if (p.Character.CurrentMana < skill.ManaCost) return SkillUse.NotEnoughMana;
+
+        if (skill.Target == SkillTarget.SingleEnemy)
+        {
+            if (p.Target is not { IsAlive: true } target) return SkillUse.NoTarget;
+            if (Vector2.Distance(p.Position, target.Position) > CombatRules.SkillRange(skill, p.Character))
+            {
+                p.PendingSkill = skill;
+                p.AutoMoving   = true;
+                return SkillUse.Queued;
+            }
+            ExecuteSkill(p, skill, target);
+            return SkillUse.Cast;
+        }
+
+        ExecuteSkill(p, skill, null);
+        return SkillUse.Cast;
+    }
+
+    /// <summary>Moves the player instantly (fast travel), dropping target and auto-attack. The
+    /// frontend handles what entering the new face means for it.</summary>
+    public void Teleport(int id, Vector2 position)
+    {
+        if (!_players.TryGetValue(id, out var p)) return;
+        p.Position      = position;
+        p.Face          = _mesh.FindFaceIndex(position);
+        p.MoveDirection = Vector2.Zero;
+        p.ClearCombat();
+    }
+
+    /// <summary>Brings a dead player back at <paramref name="position"/> with full HP and MP. Every
+    /// monster stops chasing, so nobody re-engages instantly.</summary>
+    public void Respawn(int id, Vector2 position)
+    {
+        if (!_players.TryGetValue(id, out var p)) return;
+        p.IsDead = false;
+        p.Character.CurrentHealth = p.Character.MaxHealth;
+        p.Character.CurrentMana   = p.Character.MaxMana;
+        Teleport(id, position);
+        p.Yaw = 0f;
+        foreach (var list in _faceMonsters.Values)
+            foreach (var m in list) m.Deaggro();
+    }
+
+    // ── Tick ──────────────────────────────────────────────────────────────────
+
+    /// <summary>Advances the world by <paramref name="dt"/> seconds.</summary>
+    public void Tick(float dt)
+    {
+        foreach (var p in _players.Values)
+            if (!p.IsDead) StepPlayer(p, dt);
+
+        // Monsters advance on faces where a living player stands; those players are their targets.
+        foreach (var face in _players.Values.Where(p => !p.IsDead && p.Face >= 0).Select(p => p.Face).Distinct().ToList())
+            StepMonsters(face, dt);
+
+        foreach (var p in _players.Values)
+        {
+            // Drop a target only once it's fully gone (not just respawning).
+            if (p.Target is { IsAlive: false, IsRespawning: false }) { p.Target = null; p.AutoAttacking = false; }
+
+            foreach (var key in p.CooldownsMutable.Keys.ToList())
+                if ((p.CooldownsMutable[key] -= dt) <= 0f) p.CooldownsMutable.Remove(key);
+
+            RegenMana(p, dt);
+        }
+    }
+
+    /// <summary>Returns and clears everything that happened since the last call.</summary>
+    public IReadOnlyList<SimEvent> DrainEvents()
+    {
+        var copy = _events.ToArray();
+        _events.Clear();
+        return copy;
+    }
+
+    // ── Player step ───────────────────────────────────────────────────────────
+
+    private void StepPlayer(SimPlayer p, float dt)
+    {
+        // Priority: walking toward a queued skill > manual movement > auto-attack approach.
+        if (p.AutoMoving && p.Target is { IsAlive: true } target && p.PendingSkill is { } pending)
+        {
+            if (Vector2.Distance(p.Position, target.Position) <= CombatRules.SkillRange(pending, p.Character))
+            {
+                ExecuteSkill(p, pending, target);
+                p.AutoMoving      = false;
+                p.PendingSkill    = null;
+                p.AutoAttacking   = true;
+                p.AutoAttackTimer = CombatRules.AutoAttackInterval; // brief pause after the skill
+            }
+            else Move(p, Vector2.Normalize(target.Position - p.Position), dt);
+            return;
+        }
+
+        p.AutoMoving   = false;
+        p.PendingSkill = null;
+
+        if (p.MoveDirection != Vector2.Zero)
+        {
+            Move(p, p.MoveDirection, dt);
+        }
+        else if (p.AutoAttacking && p.Target is { IsAlive: true } t)
+        {
+            if (Vector2.Distance(p.Position, t.Position) > CombatRules.AttackRange(p.Character))
+                Move(p, Vector2.Normalize(t.Position - p.Position), dt);
+            else if ((p.AutoAttackTimer -= dt) <= 0f)
+            {
+                AutoAttack(p, t);
+                p.AutoAttackTimer = CombatRules.AutoAttackInterval;
+            }
+        }
+    }
+
+    private void Move(SimPlayer p, Vector2 dir, float dt)
+    {
+        var candidate = p.Position + dir * SimPlayer.MoveSpeed * dt;
+        int face = _mesh.FindFaceIndex(candidate);
+        if (face < 0) return;
+
+        if (face != p.Face)
+        {
+            var room = _mesh.Faces[face].RoomId is int roomId ? _roomById(roomId) : null;
+            if (room != null && !_canEnter(p.Character, room))
+            {
+                _events.Add(new MoveDeniedEvent(p.Id, room));
+                return;
+            }
+            _events.Add(new FaceChangedEvent(p.Id, p.Face, face));
+            p.Face = face;
+        }
+
+        p.Position = candidate;
+        p.Yaw      = MathF.Atan2(dir.X, dir.Y);
+    }
+
+    // ── Combat ────────────────────────────────────────────────────────────────
+
+    private void AutoAttack(SimPlayer p, SimMonster target)
+    {
+        if (CombatRules.RollMiss(p.Character, target.Data, _rng)) { _events.Add(new MissedEvent(p.Id, target)); return; }
+
+        var (dmg, _) = CombatRules.AutoAttackDamage(p.Character, target.Data, _rng);
+        target.Data.TakeDamage(dmg);
+        _events.Add(new MonsterDamagedEvent(p.Id, target, dmg, DamageSource.AutoAttack));
+        if (!target.IsAlive)
+        {
+            Kill(p, target);
+            p.Target        = null;
+            p.AutoAttacking = false;
+        }
+    }
+
+    private void ExecuteSkill(SimPlayer p, Skill skill, SimMonster? singleTarget)
+    {
+        p.Character.CurrentMana = Math.Max(0, p.Character.CurrentMana - skill.ManaCost);
+        p.CooldownsMutable[skill.Id] = CombatRules.GlobalCooldown;
+        _events.Add(new SkillCastEvent(p.Id, skill));
+
+        switch (skill.Target)
+        {
+            case SkillTarget.SingleEnemy when singleTarget is { IsAlive: true }:
+            {
+                if (CombatRules.RollMiss(p.Character, singleTarget.Data, _rng)) { _events.Add(new MissedEvent(p.Id, singleTarget)); break; }
+                int dmg = CombatRules.SkillDamage(p.Character, skill, singleTarget.Data);
+                singleTarget.Data.TakeDamage(dmg);
+                _events.Add(new MonsterDamagedEvent(p.Id, singleTarget, dmg, DamageSource.Skill));
+                ApplyStatus(p, skill, singleTarget);
+                if (!singleTarget.IsAlive)
+                {
+                    Kill(p, singleTarget);
+                    p.Target = null;
+                }
+                break;
+            }
+
+            case SkillTarget.AllEnemies:
+            {
+                int hits = 0, total = 0;
+                foreach (var m in MonstersOnFace(p.Face).Where(m => m.IsAlive).ToList())
+                {
+                    if (Vector2.Distance(p.Position, m.Position) > CombatRules.AoeRadius) continue;
+                    if (CombatRules.RollMiss(p.Character, m.Data, _rng)) continue;
+                    int dmg = CombatRules.SkillDamage(p.Character, skill, m.Data);
+                    m.Data.TakeDamage(dmg);
+                    _events.Add(new MonsterDamagedEvent(p.Id, m, dmg, DamageSource.AreaSkill));
+                    ApplyStatus(p, skill, m);
+                    total += dmg; hits++;
+                    if (!m.IsAlive)
+                    {
+                        Kill(p, m);
+                        if (p.Target == m) p.Target = null;
+                    }
+                }
+                if (hits > 0) _events.Add(new AreaHitEvent(p.Id, total, hits));
+                break;
+            }
+
+            case SkillTarget.Self:
+            case SkillTarget.SingleAlly:
+                if (skill.IsHealing)
+                {
+                    int heal = CombatRules.HealAmount(p.Character, skill);
+                    p.Character.CurrentHealth = Math.Min(p.Character.MaxHealth, p.Character.CurrentHealth + heal);
+                    _events.Add(new HealedEvent(p.Id, heal));
+                }
+                break;
+        }
+    }
+
+    private void ApplyStatus(SimPlayer p, Skill skill, SimMonster m)
+    {
+        var effect = CombatRules.TryApplyStatus(p.Character, skill, m, _rng);
+        if (effect == StatusEffect.None) return;
+        if (effect == StatusEffect.Poisoned) m.PoisonSourceId = p.Id;
+        _events.Add(new StatusAppliedEvent(p.Id, m, effect));
+    }
+
+    /// <summary>Pays <paramref name="killer"/> for the kill (XP, quests, loot).</summary>
+    private void Kill(SimPlayer killer, SimMonster m)
+    {
+        int? roomId = killer.Face >= 0 ? _mesh.Faces[killer.Face].RoomId : null;
+        var reward = KillRewards.Grant(killer.Character, m.Data, roomId);
+        _events.Add(new MonsterKilledEvent(killer.Id, m, reward));
+
+        // Everyone else fighting it loses it as a target too; otherwise they'd keep swinging at a
+        // corpse until it respawns. (The killer's own state is handled by the caller, per attack type.)
+        foreach (var other in _players.Values)
+            if (other != killer && other.Target == m) { other.Target = null; other.AutoAttacking = false; }
+    }
+
+    // ── Monsters step ─────────────────────────────────────────────────────────
+
+    private void StepMonsters(int face, float dt)
+    {
+        var onFace = _players.Values.Where(p => !p.IsDead && p.Face == face).ToList();
+        var targets = onFace.Select(p => new AiTarget(p.Id, p.Position)).ToList();
+
+        foreach (var m in MonstersOnFace(face))
+        {
+            m.Update(dt, targets, _mesh, (targetId, raw) => HitPlayer(targetId, m, raw));
+
+            if (m.StunTimer > 0f) m.StunTimer = Math.Max(0f, m.StunTimer - dt);
+
+            if (m.PoisonTimer > 0f && m.IsAlive)
+            {
+                m.PoisonTimer -= dt;
+                m.PoisonTick  -= dt;
+                if (m.PoisonTick <= 0f)
+                {
+                    m.PoisonTick = CombatRules.PoisonTickTime;
+                    m.Data.TakeDamage(m.PoisonDamage);
+                    var source = m.PoisonSourceId is int sid ? _players.GetValueOrDefault(sid) : null;
+                    if (source != null) _events.Add(new MonsterDamagedEvent(source.Id, m, m.PoisonDamage, DamageSource.Poison));
+                    if (!m.IsAlive && source != null)
+                    {
+                        Kill(source, m);
+                        if (source.Target == m) { source.Target = null; source.AutoAttacking = false; }
+                    }
+                }
+            }
+        }
+    }
+
+    private void HitPlayer(int playerId, SimMonster m, int raw)
+    {
+        if (!_players.TryGetValue(playerId, out var p) || p.IsDead) return;
+
+        int dmg = CombatRules.MonsterHitDamage(raw, p.Character);
+        p.Character.TakeDamage(dmg);
+        _events.Add(new PlayerHitEvent(p.Id, m, dmg));
+
+        if (p.Character.CurrentHealth <= 0)
+        {
+            // Once, even if several monsters land killing blows in the same tick (the old code
+            // applied the death XP penalty again for each).
+            p.IsDead = true;
+            p.ClearCombat();
+            p.MoveDirection = Vector2.Zero;
+            p.CooldownsMutable.Clear();
+            p.Character.ApplyDeathXpPenalty();
+            _events.Add(new PlayerDiedEvent(p.Id));
+        }
+    }
+
+    private static void RegenMana(SimPlayer p, float dt)
+    {
+        // Out of combat only: alive and no target.
+        if (p.IsDead || p.Target != null) { p.ManaRegenTimer = 0f; return; }
+
+        p.ManaRegenTimer += dt;
+        if (p.ManaRegenTimer < CombatRules.ManaRegenInterval) return;
+        p.ManaRegenTimer -= CombatRules.ManaRegenInterval;
+        p.Character.CurrentMana = Math.Min(p.Character.MaxMana, p.Character.CurrentMana + CombatRules.ManaRegenAmount(p.Character));
+    }
+}

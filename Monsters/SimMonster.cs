@@ -46,6 +46,8 @@ public sealed class SimMonster
     public float PoisonTimer  { get; set; }
     public float PoisonTick   { get; set; }
     public int   PoisonDamage { get; set; }
+    /// <summary>Player whose skill applied the poison; a poison kill is credited to them.</summary>
+    public int?  PoisonSourceId { get; set; }
     public float StunTimer    { get; set; }
     public bool  IsPoisoned => PoisonTimer > 0f;
     public bool  IsStunned  => StunTimer  > 0f;
@@ -92,6 +94,7 @@ public sealed class SimMonster
             _attackTimer  = AttackInterval;
             _respawnTimer = -1f;
             PoisonTimer   = 0f;
+            PoisonSourceId = null;
             StunTimer     = 0f;
             return true;
         }

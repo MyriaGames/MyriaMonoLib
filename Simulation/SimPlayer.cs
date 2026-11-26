@@ -1,0 +1,56 @@
+using System.Numerics;
+using Myria.Lib.Core.Entities.Characters;
+using Myria.Lib.Core.Entities.Skills;
+using Myria.World.Monsters;
+
+namespace Myria.World.Simulation;
+
+/// <summary>
+/// A player inside a <see cref="WorldSim"/>: the character plus everything about it that lives in
+/// the real-time world (position, target, auto-attack, queued skill, cooldowns, death). Changed only
+/// by the sim, through intents and ticks; frontends read it.
+/// </summary>
+public sealed class SimPlayer
+{
+    /// <summary>Movement speed in world units per second.</summary>
+    public const float MoveSpeed = 8f;
+
+    public int       Id        { get; }
+    public Character Character { get; }
+
+    public Vector2 Position { get; internal set; }
+    /// <summary>Navmesh face the player stands on (-1 if off the mesh, e.g. before placement).</summary>
+    public int     Face     { get; internal set; }
+    public float   Yaw      { get; internal set; }
+
+    public SimMonster? Target        { get; internal set; }
+    public bool        AutoAttacking { get; internal set; }
+    /// <summary>A skill waiting for the player to walk into range of the target.</summary>
+    public Skill?      PendingSkill  { get; internal set; }
+    public bool        AutoMoving    { get; internal set; }
+    public bool        IsDead        { get; internal set; }
+
+    /// <summary>Remaining cooldown per skill id, in seconds.</summary>
+    public IReadOnlyDictionary<string, float> Cooldowns => CooldownsMutable;
+
+    internal Dictionary<string, float> CooldownsMutable { get; } = new();
+    internal Vector2 MoveDirection;
+    internal float   AutoAttackTimer;
+    internal float   ManaRegenTimer;
+
+    internal SimPlayer(int id, Character character, Vector2 position, int face)
+    {
+        Id        = id;
+        Character = character;
+        Position  = position;
+        Face      = face;
+    }
+
+    internal void ClearCombat()
+    {
+        Target        = null;
+        AutoAttacking = false;
+        AutoMoving    = false;
+        PendingSkill  = null;
+    }
+}
