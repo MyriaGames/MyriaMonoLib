@@ -1,5 +1,6 @@
 using System.Numerics;
 using Myria.Lib.Core.Entities.Monsters;
+using Myria.Mono.Lib.Combat;
 using Myria.Mono.Lib.Navigation;
 
 namespace Myria.Mono.Lib.Monsters;
@@ -42,15 +43,13 @@ public sealed class SimMonster
     public bool  IsRespawning         => !IsAlive && _respawnTimer >= 0f;
     public float RespawnTimeRemaining => _respawnTimer;
 
-    // Status effects (applied by combat, ticked by the host; AI pauses while stunned).
-    public float PoisonTimer  { get; set; }
-    public float PoisonTick   { get; set; }
-    public int   PoisonDamage { get; set; }
-    /// <summary>Player whose skill applied the poison; a poison kill is credited to them.</summary>
-    public int?  PoisonSourceId { get; set; }
-    public float StunTimer    { get; set; }
-    public bool  IsPoisoned => PoisonTimer > 0f;
-    public bool  IsStunned  => StunTimer  > 0f;
+    // Lib effects (poison, stun, debuffs ...) live in Data.ActiveEffects; the host ticks them once per
+    // combat turn. The AI pauses while stunned.
+    /// <summary>Player whose skill last put an effect on it; damage over time is credited to them.</summary>
+    public int?  EffectSourceId { get; set; }
+    public bool  IsPoisoned => CombatRules.IsPoisoned(Data);
+    public bool  IsStunned  => CombatRules.IsStunned(Data);
+    internal float EffectTickTimer;
 
     private float _attackTimer  = AttackInterval;
     private float _respawnTimer = -1f;          // -1 = not started
@@ -74,10 +73,11 @@ public sealed class SimMonster
     /// Advances the monster by <paramref name="dt"/> seconds.
     /// </summary>
     /// <param name="targets">Everyone who could be chased (living players nearby).</param>
-    /// <param name="onAttack">Called with (target id, raw damage) when a melee attack lands.</param>
+    /// <param name="onAttack">Called with the target id when the monster swings; the host rolls the
+    /// result with Lib's rule (it may be dodged).</param>
     /// <returns>True if the monster respawned during this step, so hosts can reset their own
     /// per-monster state (the client's hit flash, for example).</returns>
-    public bool Update(float dt, IReadOnlyList<AiTarget> targets, NavMesh navMesh, Action<int, int> onAttack)
+    public bool Update(float dt, IReadOnlyList<AiTarget> targets, NavMesh navMesh, Action<int> onAttack)
     {
         if (!IsAlive)
         {
@@ -93,13 +93,13 @@ public sealed class SimMonster
             State         = MonsterAiState.Idle;
             _attackTimer  = AttackInterval;
             _respawnTimer = -1f;
-            PoisonTimer   = 0f;
-            PoisonSourceId = null;
-            StunTimer     = 0f;
+            Data.ActiveEffects.Clear();
+            EffectSourceId  = null;
+            EffectTickTimer = 0f;
             return true;
         }
 
-        if (StunTimer > 0f) return false; // stunned: the host ticks the timer down
+        if (IsStunned) return false; // stunned: the host ticks its effects
 
         switch (State)
         {
@@ -146,7 +146,7 @@ public sealed class SimMonster
                     _attackTimer -= dt;
                     if (_attackTimer <= 0f)
                     {
-                        onAttack(tgt.Id, Data.DealPhysicalDamage());
+                        onAttack(tgt.Id);
                         _attackTimer = AttackInterval;
                     }
                 }

@@ -37,6 +37,7 @@ public sealed class SimPlayer
     internal Vector2 MoveDirection;
     internal float   AutoAttackTimer;
     internal float   ManaRegenTimer;
+    internal float   EffectTickTimer;
 
     internal SimPlayer(int id, Character character, Vector2 position, int face)
     {

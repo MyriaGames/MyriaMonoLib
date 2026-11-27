@@ -1,7 +1,11 @@
 using System.Numerics;
 using Myria.Lib.Core.Entities.Characters;
 using Myria.Lib.Core.Entities.Maps;
+using Myria.Lib.Core.Entities;
+using Myria.Lib.Core.Entities.Effects;
 using Myria.Lib.Core.Entities.Skills;
+using Myria.Lib.Core.Services;
+using Myria.Lib.Core.Systems;
 using Myria.Lib.Core.Systems.Enums;
 using Myria.Mono.Lib.Combat;
 using Myria.Mono.Lib.Monsters;
@@ -10,8 +14,8 @@ using Myria.Mono.Lib.Spawning;
 
 namespace Myria.Mono.Lib.Simulation;
 
-/// <summary>Outcome of asking to use a skill.</summary>
-public enum SkillUse { Cast, Queued, NotReady, NotEnoughMana, NoTarget, Unavailable }
+/// <summary>Outcome of asking to use a skill. Stunned and Silenced are Lib effects on the player.</summary>
+public enum SkillUse { Cast, Queued, NotReady, NotEnoughMana, NoTarget, Unavailable, Stunned, Silenced }
 
 /// <summary>
 /// The real-time world simulation host (P0, option A): players, the monsters around them, movement,
@@ -129,6 +133,8 @@ public sealed class WorldSim
     public SkillUse UseSkill(int id, Skill skill)
     {
         if (!_players.TryGetValue(id, out var p) || p.IsDead) return SkillUse.Unavailable;
+        if (CombatRules.IsStunned(p.Character))  return SkillUse.Stunned;
+        if (CombatRules.IsSilenced(p.Character)) return SkillUse.Silenced;
         if (p.CooldownsMutable.ContainsKey(skill.Id)) return SkillUse.NotReady;
         if (p.Character.CurrentMana < skill.ManaCost) return SkillUse.NotEnoughMana;
 
@@ -166,6 +172,8 @@ public sealed class WorldSim
     {
         if (!_players.TryGetValue(id, out var p)) return;
         p.IsDead = false;
+        p.Character.ActiveEffects.Clear();
+        p.EffectTickTimer = 0f;
         p.Character.CurrentHealth = p.Character.MaxHealth;
         p.Character.CurrentMana   = p.Character.MaxMana;
         Teleport(id, position);
@@ -194,6 +202,7 @@ public sealed class WorldSim
             foreach (var key in p.CooldownsMutable.Keys.ToList())
                 if ((p.CooldownsMutable[key] -= dt) <= 0f) p.CooldownsMutable.Remove(key);
 
+            TickPlayerEffects(p, dt);
             RegenMana(p, dt);
         }
     }
@@ -210,12 +219,16 @@ public sealed class WorldSim
 
     private void StepPlayer(SimPlayer p, float dt)
     {
+        // Stunned (a Lib effect): the player loses their turns, so no moving, attacking or casting.
+        if (CombatRules.IsStunned(p.Character)) return;
+
         // Priority: walking toward a queued skill > manual movement > auto-attack approach.
         if (p.AutoMoving && p.Target is { IsAlive: true } target && p.PendingSkill is { } pending)
         {
             if (Vector2.Distance(p.Position, target.Position) <= CombatRules.SkillRange(pending, p.Character))
             {
-                ExecuteSkill(p, pending, target);
+                // Silenced on the way (a Lib effect): the queued skill fizzles, the attack goes on.
+                if (!CombatRules.IsSilenced(p.Character)) ExecuteSkill(p, pending, target);
                 p.AutoMoving      = false;
                 p.PendingSkill    = null;
                 p.AutoAttacking   = true;
@@ -267,14 +280,17 @@ public sealed class WorldSim
     }
 
     // ── Combat ────────────────────────────────────────────────────────────────
+    // Lib's fight rules in real time (see CombatRules): basic attacks roll hit/dodge, damage, block
+    // and crit; skills always hit and carry Lib's data-driven effects; effects tick once per combat
+    // turn; monsters roll their attacks against the player's evasion and Instinct.
 
     private void AutoAttack(SimPlayer p, SimMonster target)
     {
-        if (CombatRules.RollMiss(p.Character, target.Data, _rng)) { _events.Add(new MissedEvent(p.Id, target)); return; }
+        var (dmg, crit) = CombatRules.AutoAttack(p.Character, target.Data, _rng);
+        if (dmg <= 0) { _events.Add(new MissedEvent(p.Id, target)); return; }
 
-        var (dmg, _) = CombatRules.AutoAttackDamage(p.Character, target.Data, _rng);
         target.Data.TakeDamage(dmg);
-        _events.Add(new MonsterDamagedEvent(p.Id, target, dmg, DamageSource.AutoAttack));
+        _events.Add(new MonsterDamagedEvent(p.Id, target, dmg, DamageSource.AutoAttack, crit));
         if (!target.IsAlive)
         {
             Kill(p, target);
@@ -286,67 +302,114 @@ public sealed class WorldSim
     private void ExecuteSkill(SimPlayer p, Skill skill, SimMonster? singleTarget)
     {
         p.Character.CurrentMana = Math.Max(0, p.Character.CurrentMana - skill.ManaCost);
-        p.CooldownsMutable[skill.Id] = CombatRules.GlobalCooldown;
+        p.CooldownsMutable[skill.Id] = CombatRules.SkillCooldown(skill);
+        SkillLevelingService.GrantUsage(p.Character, skill.Id);
         _events.Add(new SkillCastEvent(p.Id, skill));
+
+        // Who the skill's "Target" effects land on: the monsters it hit, or the caster for
+        // self/ally skills (in the open world a player's allies are just themselves, as in Lib solo).
+        var hit = new List<SimMonster>();
+        int damageDealt = 0;
 
         switch (skill.Target)
         {
-            case SkillTarget.SingleEnemy when singleTarget is { IsAlive: true }:
-            {
-                if (CombatRules.RollMiss(p.Character, singleTarget.Data, _rng)) { _events.Add(new MissedEvent(p.Id, singleTarget)); break; }
-                int dmg = CombatRules.SkillDamage(p.Character, skill, singleTarget.Data);
-                singleTarget.Data.TakeDamage(dmg);
-                _events.Add(new MonsterDamagedEvent(p.Id, singleTarget, dmg, DamageSource.Skill));
-                ApplyStatus(p, skill, singleTarget);
-                if (!singleTarget.IsAlive)
+            case SkillTarget.SingleEnemy:
+                if (singleTarget is { IsAlive: true } && !skill.IsHealing)
                 {
-                    Kill(p, singleTarget);
-                    p.Target = null;
+                    damageDealt += SkillHit(p, skill, singleTarget, DamageSource.Skill);
+                    hit.Add(singleTarget);
                 }
                 break;
-            }
 
             case SkillTarget.AllEnemies:
-            {
-                int hits = 0, total = 0;
+                if (skill.IsHealing) break;
                 foreach (var m in MonstersOnFace(p.Face).Where(m => m.IsAlive).ToList())
                 {
                     if (Vector2.Distance(p.Position, m.Position) > CombatRules.AoeRadius) continue;
-                    if (CombatRules.RollMiss(p.Character, m.Data, _rng)) continue;
-                    int dmg = CombatRules.SkillDamage(p.Character, skill, m.Data);
-                    m.Data.TakeDamage(dmg);
-                    _events.Add(new MonsterDamagedEvent(p.Id, m, dmg, DamageSource.AreaSkill));
-                    ApplyStatus(p, skill, m);
-                    total += dmg; hits++;
-                    if (!m.IsAlive)
-                    {
-                        Kill(p, m);
-                        if (p.Target == m) p.Target = null;
-                    }
+                    damageDealt += SkillHit(p, skill, m, DamageSource.AreaSkill);
+                    hit.Add(m);
                 }
-                if (hits > 0) _events.Add(new AreaHitEvent(p.Id, total, hits));
+                if (hit.Count > 0) _events.Add(new AreaHitEvent(p.Id, damageDealt, hit.Count));
                 break;
-            }
 
-            case SkillTarget.Self:
-            case SkillTarget.SingleAlly:
+            default: // Self, SingleAlly, AllAllies
+                if (LastingBuff.From(skill, p.Character.Name) is { } lasting)
+                    p.Character.ApplyLastingBuff(lasting);
                 if (skill.IsHealing)
                 {
-                    int heal = CombatRules.HealAmount(p.Character, skill);
-                    p.Character.CurrentHealth = Math.Min(p.Character.MaxHealth, p.Character.CurrentHealth + heal);
+                    int heal = Math.Min(CombatRules.HealAmount(p.Character, skill),
+                                        p.Character.MaxHealth - p.Character.CurrentHealth);
+                    p.Character.Heal(heal);
                     _events.Add(new HealedEvent(p.Id, heal));
                 }
                 break;
         }
+
+        bool onEnemies = skill.Target is SkillTarget.SingleEnemy or SkillTarget.AllEnemies;
+        foreach (var (entry, effect) in CombatRules.CreateEffects(p.Character, skill))
+        {
+            if (CombatRules.IsInstant(effect))
+            {
+                // Once per cast, from all the damage it dealt.
+                if (damageDealt <= 0) continue;
+                int amount = CombatRules.InstantAmount(effect, damageDealt);
+                if (effect.Type == EffectType.LifeSteal)
+                    _events.Add(new HealedEvent(p.Id, p.Character.Heal(amount)));
+                else
+                    _events.Add(new ManaRestoredEvent(p.Id, p.Character.RestoreMana(amount)));
+                continue;
+            }
+
+            if (entry.ApplyTo != EffectTarget.Target || !onEnemies)
+            {
+                ApplyEffect(p, p.Character, null, effect);
+                continue;
+            }
+            for (int i = 0; i < hit.Count; i++)
+            {
+                if (!hit[i].IsAlive) continue;
+                // Each monster needs its own instance: durations tick per host.
+                var instance = i == 0 ? effect : CloneEffect(effect);
+                ApplyEffect(p, hit[i].Data, hit[i], instance);
+            }
+        }
+
+        foreach (var m in hit)
+            if (!m.IsAlive)
+            {
+                Kill(p, m);
+                if (p.Target == m) { p.Target = null; p.AutoAttacking = false; }
+            }
     }
 
-    private void ApplyStatus(SimPlayer p, Skill skill, SimMonster m)
+    /// <summary>One skill hit on a monster (Lib: skills always hit). The kill is handled by the
+    /// caller once the skill's effects are resolved.</summary>
+    private int SkillHit(SimPlayer p, Skill skill, SimMonster m, DamageSource source)
     {
-        var effect = CombatRules.TryApplyStatus(p.Character, skill, m, _rng);
-        if (effect == StatusEffect.None) return;
-        if (effect == StatusEffect.Poisoned) m.PoisonSourceId = p.Id;
-        _events.Add(new StatusAppliedEvent(p.Id, m, effect));
+        int dmg = CombatRules.SkillDamage(p.Character, skill, m.Data);
+        m.Data.TakeDamage(dmg);
+        _events.Add(new MonsterDamagedEvent(p.Id, m, dmg, source));
+        return dmg;
     }
+
+    private void ApplyEffect(SimPlayer source, CombatEntity host, SimMonster? monster, ActiveEffect effect)
+    {
+        EffectProcessor.Apply(host, effect);
+        if (monster != null) monster.EffectSourceId = source.Id;
+        _events.Add(new EffectAppliedEvent(source.Id, monster, effect));
+    }
+
+    private static ActiveEffect CloneEffect(ActiveEffect e) => new()
+    {
+        DefinitionId        = e.DefinitionId,
+        Name                = e.Name,
+        Type                = e.Type,
+        TurnsRemaining      = e.TurnsRemaining,
+        Magnitude           = e.Magnitude,
+        StatName            = e.StatName,
+        SourceSkillId       = e.SourceSkillId,
+        SourceCharacterName = e.SourceCharacterName,
+    };
 
     /// <summary>Pays <paramref name="killer"/> for the kill (XP, quests, loot).</summary>
     private void Kill(SimPlayer killer, SimMonster m)
@@ -361,6 +424,50 @@ public sealed class WorldSim
             if (other != killer && other.Target == m) { other.Target = null; other.AutoAttacking = false; }
     }
 
+    // ── Effects ───────────────────────────────────────────────────────────────
+
+    /// <summary>True once per <see cref="CombatRules.CombatTurn"/> while <paramref name="host"/>
+    /// has effects: time for one Lib effect tick. The timer starts with the first effect, so a
+    /// fresh effect gets a full turn before it first acts.</summary>
+    private static bool EffectTurnDue(CombatEntity host, ref float timer, float dt)
+    {
+        if (host.ActiveEffects.Count == 0) { timer = 0f; return false; }
+        timer += dt;
+        if (timer < CombatRules.CombatTurn) return false;
+        timer -= CombatRules.CombatTurn;
+        return true;
+    }
+
+    private void TickMonsterEffects(SimMonster m, float dt)
+    {
+        if (!m.IsAlive || !EffectTurnDue(m.Data, ref m.EffectTickTimer, dt)) return;
+
+        int before = m.Data.CurrentHealth;
+        EffectProcessor.Tick(m.Data);
+        int lost = before - m.Data.CurrentHealth;
+        if (lost <= 0) return;
+
+        var source = m.EffectSourceId is int sid ? _players.GetValueOrDefault(sid) : null;
+        if (source == null) return;
+        _events.Add(new MonsterDamagedEvent(source.Id, m, lost, DamageSource.Poison));
+        if (!m.IsAlive)
+        {
+            Kill(source, m);
+            if (source.Target == m) { source.Target = null; source.AutoAttacking = false; }
+        }
+    }
+
+    private void TickPlayerEffects(SimPlayer p, float dt)
+    {
+        if (p.IsDead || !EffectTurnDue(p.Character, ref p.EffectTickTimer, dt)) return;
+
+        int before = p.Character.CurrentHealth;
+        EffectProcessor.Tick(p.Character);
+        int change = p.Character.CurrentHealth - before;
+        if (change > 0) _events.Add(new HealedEvent(p.Id, change));
+        if (p.Character.CurrentHealth <= 0) PlayerDies(p);
+    }
+
     // ── Monsters step ─────────────────────────────────────────────────────────
 
     private void StepMonsters(int face, float dt)
@@ -370,49 +477,36 @@ public sealed class WorldSim
 
         foreach (var m in MonstersOnFace(face))
         {
-            m.Update(dt, targets, _mesh, (targetId, raw) => HitPlayer(targetId, m, raw));
-
-            if (m.StunTimer > 0f) m.StunTimer = Math.Max(0f, m.StunTimer - dt);
-
-            if (m.PoisonTimer > 0f && m.IsAlive)
-            {
-                m.PoisonTimer -= dt;
-                m.PoisonTick  -= dt;
-                if (m.PoisonTick <= 0f)
-                {
-                    m.PoisonTick = CombatRules.PoisonTickTime;
-                    m.Data.TakeDamage(m.PoisonDamage);
-                    var source = m.PoisonSourceId is int sid ? _players.GetValueOrDefault(sid) : null;
-                    if (source != null) _events.Add(new MonsterDamagedEvent(source.Id, m, m.PoisonDamage, DamageSource.Poison));
-                    if (!m.IsAlive && source != null)
-                    {
-                        Kill(source, m);
-                        if (source.Target == m) { source.Target = null; source.AutoAttacking = false; }
-                    }
-                }
-            }
+            m.Update(dt, targets, _mesh, targetId => MonsterAttacks(targetId, m));
+            TickMonsterEffects(m, dt);
         }
     }
 
-    private void HitPlayer(int playerId, SimMonster m, int raw)
+    private void MonsterAttacks(int playerId, SimMonster m)
     {
         if (!_players.TryGetValue(playerId, out var p) || p.IsDead) return;
 
-        int dmg = CombatRules.MonsterHitDamage(raw, p.Character);
+        int dmg = CombatRules.MonsterAttack(m.Data, p.Character, _rng);
+        if (dmg <= 0) { _events.Add(new DodgedEvent(p.Id, m)); return; }
+
         p.Character.TakeDamage(dmg);
         _events.Add(new PlayerHitEvent(p.Id, m, dmg));
+        if (p.Character.CurrentHealth <= 0) PlayerDies(p);
+    }
 
-        if (p.Character.CurrentHealth <= 0)
-        {
-            // Once, even if several monsters land killing blows in the same tick (the old code
-            // applied the death XP penalty again for each).
-            p.IsDead = true;
-            p.ClearCombat();
-            p.MoveDirection = Vector2.Zero;
-            p.CooldownsMutable.Clear();
-            p.Character.ApplyDeathXpPenalty();
-            _events.Add(new PlayerDiedEvent(p.Id));
-        }
+    private void PlayerDies(SimPlayer p)
+    {
+        // Once, even if several monsters land killing blows in the same tick (the old code
+        // applied the death XP penalty again for each).
+        if (p.IsDead) return;
+        p.IsDead = true;
+        p.ClearCombat();
+        p.MoveDirection = Vector2.Zero;
+        p.CooldownsMutable.Clear();
+        p.Character.ActiveEffects.Clear();
+        p.EffectTickTimer = 0f;
+        p.Character.ApplyDeathXpPenalty();
+        _events.Add(new PlayerDiedEvent(p.Id));
     }
 
     private static void RegenMana(SimPlayer p, float dt)
