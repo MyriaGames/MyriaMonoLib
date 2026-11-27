@@ -39,6 +39,8 @@ public sealed class WorldSim
 
     private readonly Dictionary<int, SimPlayer> _players = new();
     private readonly Dictionary<int, List<SimMonster>> _faceMonsters = new();
+    private readonly Dictionary<int, SimMonster> _monstersById = new();
+    private int _nextMonsterId;
     private readonly List<SimEvent> _events = new();
 
     /// <param name="roomById">Room for a room id, or null.</param>
@@ -91,7 +93,11 @@ public sealed class WorldSim
         var list = new List<SimMonster>();
         if (navFace.RoomId is int roomId && _roomById(roomId) is { HasMonsters: true } room)
             foreach (var s in MonsterSpawner.Spawn(_mesh, face, room, _layout.GetZones(face), _rng))
-                list.Add(new SimMonster(s.Template, s.Position, s.FaceIndex));
+            {
+                var monster = new SimMonster(s.Template, s.Position, s.FaceIndex, ++_nextMonsterId);
+                _monstersById[monster.Id] = monster;
+                list.Add(monster);
+            }
 
         _faceMonsters[face] = list;
         return list;
@@ -107,6 +113,13 @@ public sealed class WorldSim
         p.MoveDirection = direction.LengthSquared() > 0.0001f ? Vector2.Normalize(direction) : Vector2.Zero;
         if (p.MoveDirection != Vector2.Zero) p.AutoAttacking = false;
     }
+
+    /// <summary>A monster by its <see cref="SimMonster.Id"/>, if it has been spawned.</summary>
+    public SimMonster? FindMonster(int monsterId) => _monstersById.GetValueOrDefault(monsterId);
+
+    /// <summary>Targets a monster by id (null or unknown: no target), for network intents.</summary>
+    public void SetTarget(int id, int? monsterId)
+        => SetTarget(id, monsterId is int mid ? FindMonster(mid) : null);
 
     public void SetTarget(int id, SimMonster? target)
     {

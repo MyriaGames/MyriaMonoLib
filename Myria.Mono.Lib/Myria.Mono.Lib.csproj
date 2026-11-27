@@ -21,4 +21,13 @@
     <InternalsVisibleTo Include="Myria.Mono.Tests" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The world: navmesh faces with their room ids and terrain (see WorldData.NavMeshPath). Shared
+         data, so the client and the realm run the same world; copied into every referencing
+         project's output as Content/world.json. -->
+    <Content Include="Data\world.json" Link="Content\world.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
 </Project>

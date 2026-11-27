@@ -38,8 +38,10 @@ public sealed class SimMonster
     public Vector2 SpawnPosition { get; }
     public float   Yaw           { get; set; }
     public int     SpawnFace     { get; }
+    /// <summary>Stable id within its world, for the network (0 for monsters made outside a WorldSim).</summary>
+    public int     Id            { get; }
 
-    public bool  IsAlive              => Data.CurrentHealth > 0;
+    public bool  IsAlive             => Data.CurrentHealth > 0;
     public bool  IsRespawning         => !IsAlive && _respawnTimer >= 0f;
     public float RespawnTimeRemaining => _respawnTimer;
 
@@ -54,8 +56,9 @@ public sealed class SimMonster
     private float _attackTimer  = AttackInterval;
     private float _respawnTimer = -1f;          // -1 = not started
 
-    public SimMonster(Monster template, Vector2 position, int spawnFace)
+    public SimMonster(Monster template, Vector2 position, int spawnFace, int id = 0)
     {
+        Id            = id;
         Data          = template.Clone();
         Position      = position;
         SpawnPosition = position;
