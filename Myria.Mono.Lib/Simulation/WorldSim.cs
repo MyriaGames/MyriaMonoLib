@@ -3,12 +3,12 @@ using Myria.Lib.Core.Entities.Characters;
 using Myria.Lib.Core.Entities.Maps;
 using Myria.Lib.Core.Entities.Skills;
 using Myria.Lib.Core.Systems.Enums;
-using Myria.World.Combat;
-using Myria.World.Monsters;
-using Myria.World.Navigation;
-using Myria.World.Spawning;
+using Myria.Mono.Lib.Combat;
+using Myria.Mono.Lib.Monsters;
+using Myria.Mono.Lib.Navigation;
+using Myria.Mono.Lib.Spawning;
 
-namespace Myria.World.Simulation;
+namespace Myria.Mono.Lib.Simulation;
 
 /// <summary>Outcome of asking to use a skill.</summary>
 public enum SkillUse { Cast, Queued, NotReady, NotEnoughMana, NoTarget, Unavailable }

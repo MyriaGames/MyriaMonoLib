@@ -1,8 +1,8 @@
 using System.Numerics;
 using Myria.Lib.Core.Entities.Monsters;
-using Myria.World.Navigation;
+using Myria.Mono.Lib.Navigation;
 
-namespace Myria.World.Monsters;
+namespace Myria.Mono.Lib.Monsters;
 
 public enum MonsterAiState { Idle, Aggroed, Dead }
 

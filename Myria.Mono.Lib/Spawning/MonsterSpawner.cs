@@ -1,9 +1,9 @@
 using System.Numerics;
 using Myria.Lib.Core.Entities.Maps;
 using Myria.Lib.Core.Entities.Monsters;
-using Myria.World.Navigation;
+using Myria.Mono.Lib.Navigation;
 
-namespace Myria.World.Spawning;
+namespace Myria.Mono.Lib.Spawning;
 
 /// <summary>A monster to place in the world: which template, where (navmesh XZ), on which face.</summary>
 public readonly record struct MonsterSpawn(Monster Template, Vector2 Position, int FaceIndex);

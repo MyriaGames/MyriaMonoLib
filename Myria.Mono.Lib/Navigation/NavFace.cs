@@ -1,6 +1,6 @@
 using Myria.Lib.Core.Systems.Enums;
 
-namespace Myria.World.Navigation;
+namespace Myria.Mono.Lib.Navigation;
 
 /// <summary>Fixed-position NPC spawn point baked into a navmesh face.</summary>
 public record NpcPlacement(string Id, float X, float Z);

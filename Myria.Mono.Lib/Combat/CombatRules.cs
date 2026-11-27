@@ -3,9 +3,9 @@ using Myria.Lib.Core.Entities.Monsters;
 using Myria.Lib.Core.Entities.Skills;
 using Myria.Lib.Core.Services;
 using Myria.Lib.Core.Systems.Enums;
-using Myria.World.Monsters;
+using Myria.Mono.Lib.Monsters;
 
-namespace Myria.World.Combat;
+namespace Myria.Mono.Lib.Combat;
 
 /// <summary>What a skill's status roll did to its target.</summary>
 public enum StatusEffect { None, Poisoned, Stunned }

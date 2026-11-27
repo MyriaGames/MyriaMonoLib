@@ -1,7 +1,7 @@
 using System.Numerics;
-using Myria.World.Navigation;
+using Myria.Mono.Lib.Navigation;
 
-namespace Myria.World.Spawning;
+namespace Myria.Mono.Lib.Spawning;
 
 /// <summary>A monster-spawn clearing on the navmesh (XZ centre and radius).</summary>
 public readonly record struct SpawnZone(Vector2 Center, float Radius);

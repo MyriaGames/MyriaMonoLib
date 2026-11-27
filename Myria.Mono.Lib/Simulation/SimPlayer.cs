@@ -1,9 +1,9 @@
 using System.Numerics;
 using Myria.Lib.Core.Entities.Characters;
 using Myria.Lib.Core.Entities.Skills;
-using Myria.World.Monsters;
+using Myria.Mono.Lib.Monsters;
 
-namespace Myria.World.Simulation;
+namespace Myria.Mono.Lib.Simulation;
 
 /// <summary>
 /// A player inside a <see cref="WorldSim"/>: the character plus everything about it that lives in

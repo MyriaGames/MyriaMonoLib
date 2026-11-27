@@ -1,9 +1,9 @@
 using Myria.Lib.Core.Entities.Maps;
 using Myria.Lib.Core.Entities.Skills;
-using Myria.World.Combat;
-using Myria.World.Monsters;
+using Myria.Mono.Lib.Combat;
+using Myria.Mono.Lib.Monsters;
 
-namespace Myria.World.Simulation;
+namespace Myria.Mono.Lib.Simulation;
 
 /// <summary>What caused damage to a monster.</summary>
 public enum DamageSource { AutoAttack, Skill, AreaSkill, Poison }

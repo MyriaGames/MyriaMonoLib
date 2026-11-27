@@ -6,7 +6,7 @@ using Myria.Lib.Core.Services.Manager;
 using Myria.Lib.Core.Systems;
 using Myria.Lib.Core.Systems.Enums;
 
-namespace Myria.World.Combat;
+namespace Myria.Mono.Lib.Combat;
 
 /// <summary>What a kill paid out to one character.</summary>
 /// <param name="Xp">Experience granted.</param>
