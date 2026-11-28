@@ -45,6 +45,8 @@ public sealed class WorldReplica
     private readonly Dictionary<int, Vector2> _monsterTargets = new();
     private List<SimMonster> _faceMonsters = new();
     private int _monstersFace = -1;
+    private readonly Dictionary<int, RemotePlayer> _others = new();
+    private List<RemotePlayer> _otherList = new();
 
     private readonly List<SimEvent> _events = new();
     private Vector2 _dir;
@@ -126,6 +128,8 @@ public sealed class WorldReplica
         foreach (var m in _faceMonsters)
             if (_monsterTargets.TryGetValue(m.Id, out var target))
                 m.Position += (target - m.Position) * MathF.Min(1f, MonsterSmoothing * dt);
+        foreach (var o in _otherList)
+            o.Position += (o.RealmPosition - o.Position) * MathF.Min(1f, MonsterSmoothing * dt);
 
         foreach (var key in Player.CooldownsMutable.Keys.ToList())
             if ((Player.CooldownsMutable[key] -= dt) <= 0f) Player.CooldownsMutable.Remove(key);
@@ -196,6 +200,22 @@ public sealed class WorldReplica
         _faceMonsters = seen;
         _monstersFace = self.Face;
 
+        // Other players in range (P3): new ones appear where they are, known ones glide.
+        var nearby = new List<RemotePlayer>(s.Players?.Count ?? 0);
+        foreach (var ps in s.Players ?? [])
+        {
+            if (ps.Id == Player.Id) continue;
+            if (_others.TryGetValue(ps.Id, out var o))
+            {
+                o.Apply(ps);
+                if (Vector2.Distance(o.Position, o.RealmPosition) > SnapDistance) o.Position = o.RealmPosition;
+            }
+            else _others[ps.Id] = o = new RemotePlayer(ps);
+            nearby.Add(o);
+        }
+        foreach (var gone in _otherList.Except(nearby)) _others.Remove(gone.Id);
+        _otherList = nearby;
+
         Player.Target = self.TargetId is int tid ? _monsters.GetValueOrDefault(tid) : null;
     }
 
@@ -257,6 +277,9 @@ public sealed class WorldReplica
     public void AddLocalEvent(SimEvent e) => _events.Add(e);
 
     public IReadOnlyList<SimMonster> MonstersOnFace(int face) => face == _monstersFace ? _faceMonsters : [];
+
+    /// <summary>The other players the realm says are near (P3).</summary>
+    public IReadOnlyList<RemotePlayer> OtherPlayers => _otherList;
 
     public IReadOnlyList<SimEvent> DrainEvents()
     {

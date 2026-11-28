@@ -33,6 +33,14 @@ public static class CombatRules
     public const float AoeRadius          = 8f;    // AllEnemies skills hit monsters within this distance
     public const float DefaultMeleeRange  = 2.4f;  // fallback if a class is missing from the registry
 
+    // ── Threat (Lib's aggro rule, kept per monster) ───────────────────────────
+    /// <summary>Aggro a basic attack earns, hit or miss (Lib: +1 per attack).</summary>
+    public const float AttackThreat     = 1f;
+    /// <summary>Aggro a poison tick earns its source (Lib: +0.5 per tick).</summary>
+    public const float PoisonTickThreat = 0.5f;
+    /// <summary>Aggro a skill earns (Lib: +1 plus the skill's AggroModifier, so taunts draw more).</summary>
+    public static float SkillThreat(Skill skill) => 1f + skill.AggroModifier;
+
     // ── Vitals ────────────────────────────────────────────────────────────────
     public const float ManaRegenInterval = 3f;     // out of combat
     public const float ManaRegenPct      = 0.02f;  // of max mana, at least 1

@@ -16,10 +16,12 @@ public readonly record struct AiTarget(int Id, Vector2 Position);
 /// realm will run it authoritatively. Wraps a clone of a Lib <see cref="Monster"/>, so the shared
 /// template is never mutated.
 ///
-/// Behaviour: idle until a target comes within <see cref="AggroRadius"/>, then chase the nearest
-/// one (staying on its own navmesh face) and attack every <see cref="AttackInterval"/> seconds in
-/// melee range. Gives up past <see cref="LeashRadius"/> or when its target is gone. Dead monsters
-/// respawn at their spawn point after the template's RespawnSeconds.
+/// Behaviour: idle until a target comes within <see cref="AggroRadius"/> or attacks it, then chase
+/// (staying on its own navmesh face) and attack every <see cref="AttackInterval"/> seconds in melee
+/// range. Several players (P3): it goes for whoever has the most <see cref="Threat"/> (Lib's aggro
+/// rule, kept per monster), else stays on its current target, else the nearest. Gives up past
+/// <see cref="LeashRadius"/> when nobody is left in reach, and forgets its threat then. Dead
+/// monsters respawn at their spawn point after the template's RespawnSeconds.
 /// </summary>
 public sealed class SimMonster
 {
@@ -75,6 +77,33 @@ public sealed class SimMonster
     private float _attackTimer  = AttackInterval;
     private float _respawnTimer = -1f;          // -1 = not started
 
+    // ── Threat (Lib's aggro, per monster) ─────────────────────────────────────
+
+    private readonly Dictionary<int, float> _threat = new();
+
+    /// <summary>
+    /// Aggro per player id, as Lib counts it in a fight (+1 an attack, +1 + the skill's
+    /// AggroModifier a skill, +0.5 a poison tick; see <see cref="Combat.CombatRules"/>). Whoever
+    /// has a share fought this monster, so it also decides who a kill pays.
+    /// </summary>
+    public IReadOnlyDictionary<int, float> Threat => _threat;
+
+    /// <summary>Adds aggro for <paramref name="playerId"/>; an idle monster turns on them next step.</summary>
+    public void AddThreat(int playerId, float amount)
+    {
+        if (!IsAlive || amount <= 0f) return;
+        _threat[playerId] = _threat.GetValueOrDefault(playerId) + amount;
+    }
+
+    /// <summary>Forgets a player (left the world, or respawned): no aggro, and no longer chased.</summary>
+    public void Forget(int playerId)
+    {
+        _threat.Remove(playerId);
+        if (TargetId != playerId) return;
+        TargetId = null;
+        if (State == MonsterAiState.Aggroed) State = MonsterAiState.Idle;
+    }
+
     public SimMonster(Monster template, Vector2 position, int spawnFace, int id = 0)
     {
         Id            = id;
@@ -84,11 +113,12 @@ public sealed class SimMonster
         SpawnFace     = spawnFace;
     }
 
-    /// <summary>Stops chasing (e.g. everyone deaggros when the player respawns).</summary>
+    /// <summary>Stops chasing and forgets all threat.</summary>
     public void Deaggro()
     {
         if (State == MonsterAiState.Aggroed) State = MonsterAiState.Idle;
         TargetId = null;
+        _threat.Clear();
     }
 
     /// <summary>
@@ -118,6 +148,7 @@ public sealed class SimMonster
             Data.ActiveEffects.Clear();
             EffectSourceId  = null;
             EffectTickTimer = 0f;
+            _threat.Clear();
             return true;
         }
 
@@ -127,8 +158,7 @@ public sealed class SimMonster
         {
             case MonsterAiState.Idle:
             {
-                var nearest = Nearest(targets);
-                if (nearest is { } t && Vector2.Distance(Position, t.Position) <= AggroRadius)
+                if (PickTarget(targets, AggroRadius) is { } t)
                 {
                     State    = MonsterAiState.Aggroed;
                     TargetId = t.Id;
@@ -138,16 +168,12 @@ public sealed class SimMonster
 
             case MonsterAiState.Aggroed:
             {
-                AiTarget? target = null;
-                foreach (var t in targets)
-                    if (t.Id == TargetId) { target = t; break; }
-                // Defensive: aggroed without a remembered target (e.g. State set from outside).
-                target ??= Nearest(targets);
-
-                if (target is not { } tgt || Vector2.Distance(Position, tgt.Position) > LeashRadius)
+                if (PickTarget(targets, LeashRadius) is not { } tgt)
                 {
+                    // Nobody left in reach: back to idle, and the fight is forgotten.
                     State    = MonsterAiState.Idle;
                     TargetId = null;
+                    _threat.Clear();
                     break;
                 }
                 TargetId = tgt.Id;
@@ -178,15 +204,29 @@ public sealed class SimMonster
         return false;
     }
 
-    private AiTarget? Nearest(IReadOnlyList<AiTarget> targets)
+    /// <summary>
+    /// Who to go for, among the targets within <see cref="LeashRadius"/>: the most threat (ties keep
+    /// the current target); with no threat in reach, the current target; else the nearest within
+    /// <paramref name="noticeRadius"/>. Null when nobody qualifies.
+    /// </summary>
+    private AiTarget? PickTarget(IReadOnlyList<AiTarget> targets, float noticeRadius)
     {
-        AiTarget? best = null;
-        float bestD = float.MaxValue;
+        AiTarget? top = null, current = null, nearest = null;
+        float topThreat = 0f, nearestD = float.MaxValue;
         foreach (var t in targets)
         {
-            float d = Vector2.DistanceSquared(Position, t.Position);
-            if (d < bestD) { bestD = d; best = t; }
+            float d = Vector2.Distance(Position, t.Position);
+            if (d > LeashRadius) continue;
+            if (t.Id == TargetId) current = t;
+
+            float threat = _threat.GetValueOrDefault(t.Id);
+            if (threat > topThreat || (threat > 0f && threat == topThreat && t.Id == TargetId))
+            {
+                topThreat = threat;
+                top = t;
+            }
+            if (d <= noticeRadius && d < nearestD) { nearestD = d; nearest = t; }
         }
-        return best;
+        return top ?? current ?? nearest;
     }
 }

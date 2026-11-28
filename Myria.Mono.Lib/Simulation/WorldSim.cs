@@ -84,7 +84,17 @@ public sealed class WorldSim
         return p;
     }
 
-    public void RemovePlayer(int id) => _players.Remove(id);
+    /// <summary>Takes a player out of the world; monsters forget them.</summary>
+    public void RemovePlayer(int id)
+    {
+        if (_players.Remove(id)) ForgetPlayer(id);
+    }
+
+    private void ForgetPlayer(int id)
+    {
+        foreach (var list in _faceMonsters.Values)
+            foreach (var m in list) m.Forget(id);
+    }
 
     public SimPlayer? GetPlayer(int id) => _players.GetValueOrDefault(id);
 
@@ -235,8 +245,8 @@ public sealed class WorldSim
         if (p.DiscoveredMutable.Add(wp.RoomId)) _events.Add(new WaypointDiscoveredEvent(p.Id, wp));
     }
 
-    /// <summary>Brings a dead player back at <paramref name="position"/> with full HP and MP. Every
-    /// monster stops chasing, so nobody re-engages instantly.</summary>
+    /// <summary>Brings a dead player back at <paramref name="position"/> with full HP and MP.
+    /// Monsters forget them (others' fights go on), so nobody re-engages instantly.</summary>
     public void Respawn(int id, Vector2 position)
     {
         if (!_players.TryGetValue(id, out var p)) return;
@@ -247,8 +257,7 @@ public sealed class WorldSim
         p.Character.CurrentMana   = p.Character.MaxMana;
         Teleport(id, position);
         p.Yaw = 0f;
-        foreach (var list in _faceMonsters.Values)
-            foreach (var m in list) m.Deaggro();
+        ForgetPlayer(id);
     }
 
     // ── Tick ──────────────────────────────────────────────────────────────────
@@ -351,6 +360,7 @@ public sealed class WorldSim
 
     private void AutoAttack(SimPlayer p, SimMonster target)
     {
+        target.AddThreat(p.Id, CombatRules.AttackThreat);   // before the damage: a dead monster takes none
         var (dmg, crit) = CombatRules.AutoAttack(p.Character, target.Data, _rng);
         if (dmg <= 0) { _events.Add(new MissedEvent(p.Id, target)); return; }
 
@@ -398,6 +408,10 @@ public sealed class WorldSim
                 break;
 
             default: // Self, SingleAlly, AllAllies
+                // Lib: every skill draws aggro. Here: from the monsters already fighting the caster.
+                foreach (var m in MonstersOnFace(p.Face))
+                    if (m.IsAlive && (m.TargetId == p.Id || m.Threat.ContainsKey(p.Id)))
+                        m.AddThreat(p.Id, CombatRules.SkillThreat(skill));
                 if (LastingBuff.From(skill, p.Character.Name) is { } lasting)
                     p.Character.ApplyLastingBuff(lasting);
                 if (skill.IsHealing)
@@ -451,6 +465,7 @@ public sealed class WorldSim
     /// caller once the skill's effects are resolved.</summary>
     private int SkillHit(SimPlayer p, Skill skill, SimMonster m, DamageSource source)
     {
+        m.AddThreat(p.Id, CombatRules.SkillThreat(skill));
         int dmg = CombatRules.SkillDamage(p.Character, skill, m.Data);
         m.Data.TakeDamage(dmg);
         _events.Add(new MonsterDamagedEvent(p.Id, m, dmg, source));
@@ -476,17 +491,37 @@ public sealed class WorldSim
         SourceCharacterName = e.SourceCharacterName,
     };
 
-    /// <summary>Pays <paramref name="killer"/> for the kill (XP, quests, loot).</summary>
+    /// <summary>
+    /// Pays everyone who fought the monster (P3), Lib's group rule: each living one gets the full
+    /// XP and quest credit, and (unlike a Lib party, whose loot goes to one member to hand out)
+    /// their own loot roll, since strangers in the open world can't share. Dead ones get the quest
+    /// credit only, as in Lib. "Fought" means holding threat on it, standing on its face.
+    /// </summary>
     private void Kill(SimPlayer killer, SimMonster m)
     {
-        int? roomId = killer.Face >= 0 ? _mesh.Faces[killer.Face].RoomId : null;
-        var reward = KillRewards.Grant(killer.Character, m.Data, roomId);
-        _events.Add(new MonsterKilledEvent(killer.Id, m, reward));
+        int? roomId = m.SpawnFace >= 0 ? _mesh.Faces[m.SpawnFace].RoomId : null;
+        foreach (var p in KillCredit(killer, m))
+        {
+            var reward = p.IsDead ? KillRewards.GrantQuestCredit(p.Character, m.Data, roomId)
+                                  : KillRewards.Grant(p.Character, m.Data, roomId);
+            _events.Add(new MonsterKilledEvent(p.Id, m, reward));
+        }
 
         // Everyone else fighting it loses it as a target too; otherwise they'd keep swinging at a
         // corpse until it respawns. (The killer's own state is handled by the caller, per attack type.)
         foreach (var other in _players.Values)
             if (other != killer && other.Target == m) { other.Target = null; other.AutoAttacking = false; }
+    }
+
+    /// <summary>The killer first, then everyone else with threat on <paramref name="m"/> who is
+    /// still in the world on its face.</summary>
+    private List<SimPlayer> KillCredit(SimPlayer killer, SimMonster m)
+    {
+        var credit = new List<SimPlayer> { killer };
+        foreach (int id in m.Threat.Keys)
+            if (id != killer.Id && _players.TryGetValue(id, out var p) && p.Face == m.SpawnFace)
+                credit.Add(p);
+        return credit;
     }
 
     // ── Effects ───────────────────────────────────────────────────────────────
@@ -514,6 +549,7 @@ public sealed class WorldSim
 
         var source = m.EffectSourceId is int sid ? _players.GetValueOrDefault(sid) : null;
         if (source == null) return;
+        if (m.IsAlive) m.AddThreat(source.Id, CombatRules.PoisonTickThreat);
         _events.Add(new MonsterDamagedEvent(source.Id, m, lost, DamageSource.Poison));
         if (!m.IsAlive)
         {

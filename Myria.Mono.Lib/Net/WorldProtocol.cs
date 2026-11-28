@@ -72,10 +72,19 @@ public sealed record MonsterState(
     int Id, int TemplateId, float X, float Z, float Yaw,
     int Hp, int MaxHp, int State, bool Stunned, bool Poisoned, float RespawnIn);
 
-/// <summary>The world around the player, sent 10 times a second. <see cref="LastInputSeq"/> is the
-/// last movement input the realm has applied.</summary>
+/// <summary>Another player near this one (P3): enough to draw them, name them and show their
+/// health. <see cref="Class"/> is Lib's class id (<c>CharacterClass</c>).</summary>
+public sealed record OtherPlayerState(
+    int Id, string Name, string Class, int Level,
+    float X, float Z, float Yaw, int Face,
+    int Hp, int MaxHp, bool Dead, int? TargetId, bool Attacking);
+
+/// <summary>The world around the player, sent 10 times a second: itself, the monsters on its face
+/// and the other players within <see cref="WorldMessages.PlayerInterestRadius"/>.
+/// <see cref="LastInputSeq"/> is the last movement input the realm has applied.</summary>
 public sealed record WorldSnapshot(long Tick, float TimeOfDay, int LastInputSeq,
-                                   PlayerState Self, List<MonsterState> Monsters);
+                                   PlayerState Self, List<MonsterState> Monsters,
+                                   List<OtherPlayerState> Players);
 
 /// <summary>Kinds of <see cref="NetEvent"/>; mirror the sim's events.</summary>
 public enum NetEventKind

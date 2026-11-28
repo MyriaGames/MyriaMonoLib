@@ -10,7 +10,16 @@ namespace Myria.Mono.Lib.Net;
 /// </summary>
 public static class WorldMessages
 {
-    /// <summary>What <paramref name="player"/> sees: itself and the monsters on its face.</summary>
+    /// <summary>
+    /// Interest management (P3): how far away other players are sent. Monsters are sent per face
+    /// (the player's own; they never leave theirs and only those fight it), players by distance,
+    /// so someone walking up from the next face is seen before they step over. Well beyond the
+    /// fog in clear weather and far enough for a face's width.
+    /// </summary>
+    public const float PlayerInterestRadius = 80f;
+
+    /// <summary>What <paramref name="player"/> sees: itself, the monsters on its face, and the other
+    /// players within <see cref="PlayerInterestRadius"/>.</summary>
     public static WorldSnapshot Snapshot(WorldSim sim, SimPlayer player, long tick, float timeOfDay, int lastInputSeq)
     {
         var c = player.Character;
@@ -23,8 +32,17 @@ public static class WorldMessages
             player.DiscoveredWaypoints.Order().ToList());
 
         var monsters = sim.MonstersOnFace(player.Face).Select(Monster).ToList();
-        return new WorldSnapshot(tick, timeOfDay, lastInputSeq, self, monsters);
+        var others = sim.Players
+            .Where(o => o != player && System.Numerics.Vector2.Distance(o.Position, player.Position) <= PlayerInterestRadius)
+            .Select(Other).ToList();
+        return new WorldSnapshot(tick, timeOfDay, lastInputSeq, self, monsters, others);
     }
+
+    public static OtherPlayerState Other(SimPlayer p) => new(
+        p.Id, p.Character.Name, p.Character.Class, p.Character.Level,
+        p.Position.X, p.Position.Y, p.Yaw, p.Face,
+        p.Character.CurrentHealth, p.Character.MaxHealth, p.IsDead, p.Target?.Id,
+        p.AutoAttacking && p.Target is { IsAlive: true });
 
     public static MonsterState Monster(SimMonster m) => new(
         m.Id, m.Data.Id, m.Position.X, m.Position.Y, m.Yaw,

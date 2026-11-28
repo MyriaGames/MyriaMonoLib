@@ -27,13 +27,8 @@ public static class KillRewards
     /// kills there.</param>
     public static KillReward Grant(Character character, Monster monster, int? roomId)
     {
-        if (roomId is int r) character.CurrentRoomId = r;
-
         character.GainXp(monster.Exp);
-
-        var inProgress = character.ActiveQuests.Where(q => q.Status == QuestStatus.InProgress).ToList();
-        QuestManager.UpdateKillProgress(character, monster.Id);
-        var completed = inProgress.Where(q => q.Status == QuestStatus.Completed).ToList();
+        var completed = CreditQuests(character, monster, roomId);
 
         // AddItem is all-or-nothing per item: whatever doesn't fit is handed back as Dropped.
         var looted  = new List<Item>();
@@ -51,5 +46,18 @@ public static class KillRewards
         }
 
         return new KillReward(monster.Exp, looted, dropped, completed);
+    }
+
+    /// <summary>Quest kill progress only (no XP, no loot): what a fallen member of a fight gets
+    /// when the others finish the monster, as in Lib's group fights.</summary>
+    public static KillReward GrantQuestCredit(Character character, Monster monster, int? roomId)
+        => new(0, [], [], CreditQuests(character, monster, roomId));
+
+    private static List<Quest> CreditQuests(Character character, Monster monster, int? roomId)
+    {
+        if (roomId is int r) character.CurrentRoomId = r;
+        var inProgress = character.ActiveQuests.Where(q => q.Status == QuestStatus.InProgress).ToList();
+        QuestManager.UpdateKillProgress(character, monster.Id);
+        return inProgress.Where(q => q.Status == QuestStatus.Completed).ToList();
     }
 }
