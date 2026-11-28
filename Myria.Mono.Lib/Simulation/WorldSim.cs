@@ -139,6 +139,15 @@ public sealed class WorldSim
         if (p.MoveDirection != Vector2.Zero) p.AutoAttacking = false;
     }
 
+    /// <summary>Whether a living monster is after the player (healers refuse mid-fight).</summary>
+    public bool IsInCombat(int id)
+        => _players.TryGetValue(id, out var p) && !p.IsDead
+           && MonstersOnFace(p.Face).Any(m => m.IsAlive && m.State == MonsterAiState.Aggroed && m.TargetId == id);
+
+    /// <summary>The room the player stands in, if any.</summary>
+    public int? RoomOf(int id)
+        => _players.TryGetValue(id, out var p) && p.Face >= 0 ? _mesh.Faces[p.Face].RoomId : null;
+
     /// <summary>A monster by its <see cref="SimMonster.Id"/>, if it has been spawned.</summary>
     public SimMonster? FindMonster(int monsterId) => _monstersById.GetValueOrDefault(monsterId);
 

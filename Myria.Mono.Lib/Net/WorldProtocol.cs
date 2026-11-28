@@ -20,6 +20,21 @@ public static class WorldHubNames
     public const string TravelTo       = nameof(TravelTo);
     public const string LeaveWorld     = nameof(LeaveWorld);
 
+    // Client → realm, non-combat actions (P4): Actions.CharacterActions run on the realm's
+    // character. Each answers an ActionReply<T> with the Lib result type.
+    public const string Gather       = nameof(Gather);
+    public const string Craft        = nameof(Craft);
+    public const string Upgrade      = nameof(Upgrade);
+    public const string Buy          = nameof(Buy);
+    public const string Sell         = nameof(Sell);
+    public const string AcceptQuest  = nameof(AcceptQuest);
+    public const string TurnInQuest  = nameof(TurnInQuest);
+    public const string Equip        = nameof(Equip);
+    public const string Unequip      = nameof(Unequip);
+    public const string ChangeClass  = nameof(ChangeClass);
+    public const string SetActiveJob = nameof(SetActiveJob);
+    public const string Heal         = nameof(Heal);
+
     // Realm → client
     public const string Snapshot  = nameof(Snapshot);
     public const string Events    = nameof(Events);
@@ -52,6 +67,13 @@ public static class KickReasons
     public const string AccountDeleted = "account_deleted";
     public const string AccountRenamed = "account_renamed";
 }
+
+/// <summary>
+/// The realm's answer to a non-combat action (P4): the outcome, and the character as it is now
+/// when the action changed it (Lib save JSON), so the client shows the new state together with
+/// the result. Null after a refusal.
+/// </summary>
+public sealed record ActionReply<T>(T Result, string? CharacterJson);
 
 /// <summary>Movement input: the direction the player holds (zero to stop), numbered so snapshots
 /// can say which input they include (client-side prediction reconciles from there).</summary>
