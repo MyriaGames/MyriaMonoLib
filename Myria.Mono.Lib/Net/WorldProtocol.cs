@@ -45,6 +45,16 @@ public static class WorldHubNames
     public const string KickFromParty       = nameof(KickFromParty);
     public const string TransferPartyLeader = nameof(TransferPartyLeader);
 
+    // Trading (MP5)
+    public const string ProposeTrade    = nameof(ProposeTrade);     // character name
+    public const string AcceptTrade     = nameof(AcceptTrade);
+    public const string DeclineTrade    = nameof(DeclineTrade);
+    public const string OfferTradeItem  = nameof(OfferTradeItem);   // ItemRef, quantity
+    public const string RemoveTradeLine = nameof(RemoveTradeLine);  // index in the own offer
+    public const string SetTradeGold    = nameof(SetTradeGold);     // bronze
+    public const string ReadyTrade      = nameof(ReadyTrade);
+    public const string CancelTrade     = nameof(CancelTrade);
+
     // Realm → client
     public const string Snapshot  = nameof(Snapshot);
     public const string Events    = nameof(Events);
@@ -52,6 +62,8 @@ public static class WorldHubNames
     public const string Kicked    = nameof(Kicked);
     public const string Chat        = nameof(Chat);          // ChatLine
     public const string PartyInvite = nameof(PartyInvite);   // the inviter's character name
+    public const string TradeInvite = nameof(TradeInvite);   // the proposer's character name
+    public const string Trade       = nameof(Trade);         // TradeState, or null when the trade ended
 }
 
 /// <summary>Chat channels (P4). <see cref="Say"/> reaches the players you can see (within
@@ -96,11 +108,31 @@ public static class ChatCodes
     public const string YouWereKicked   = "you_were_kicked";
     public const string NewLeader       = "new_leader";         // {0}: name
     public const string Disbanded       = "disbanded";
+
+    // Trading (MP5)
+    public const string TradeInviteSent = "trade_invite_sent";  // {0}: name
+    public const string TradeDeclined   = "trade_declined";     // {0}: name
+    public const string TradeNoInvite   = "trade_no_invite";
+    public const string TradeBusy       = "trade_busy";         // {0}: name (already trading)
+    public const string TradeSelfBusy   = "trade_self_busy";    // you're already trading
+    public const string TradeTooFar     = "trade_too_far";      // {0}: name
+    public const string TradeCancelled  = "trade_cancelled";    // {0}: who cancelled (or left)
+    public const string TradeFailed     = "trade_failed";       // {0}: TradeRules reason
+    public const string TradeRefused    = "trade_refused";      // {0}: TradeRules reason (an offer change)
+    public const string TradeDone       = "trade_done";         // {0}: partner
 }
 
 /// <summary>One member of the player's party, as the party frames show them.
 /// <see cref="Near"/>: within sight, so they share kills and group heals.</summary>
 public sealed record PartyMemberState(string Name, string Class, int Level, int Hp, int MaxHp, bool Dead, bool Near);
+
+/// <summary>One line of a trade offer: Lib's item id and name key, how many, and for equipment
+/// its upgrade level and craft quality (the piece itself changes hands).</summary>
+public sealed record TradeLineState(string ItemId, string Name, int Quantity, int UpgradeLevel = 0, float CraftQuality = 1f);
+
+/// <summary>A running trade (MP5) as one side sees it. Any change to an offer clears both ready flags.</summary>
+public sealed record TradeState(string Partner, List<TradeLineState> Mine, List<TradeLineState> Theirs,
+                                long MyGold, long TheirGold, bool ImReady, bool TheyAreReady);
 
 /// <summary>The player's party (P4): its leader's name and every member, the player included.</summary>
 public sealed record PartyState(string Leader, List<PartyMemberState> Members);
