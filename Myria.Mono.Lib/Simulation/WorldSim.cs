@@ -139,6 +139,18 @@ public sealed class WorldSim
         if (p.MoveDirection != Vector2.Zero) p.AutoAttacking = false;
     }
 
+    /// <summary>Puts the player in a party (or none). The host keeps the parties; the sim uses them
+    /// for kill credit and group skills (P4).</summary>
+    public void SetParty(int id, int? partyId)
+    {
+        if (_players.TryGetValue(id, out var p)) p.PartyId = partyId;
+    }
+
+    /// <summary>The other members of <paramref name="p"/>'s party on its face (none without a party).</summary>
+    private IEnumerable<SimPlayer> PartyOnFace(SimPlayer p, int face)
+        => p.PartyId is not int party ? []
+         : _players.Values.Where(o => o != p && o.PartyId == party && o.Face == face);
+
     /// <summary>Whether a living monster is after the player (healers refuse mid-fight).</summary>
     public bool IsInCombat(int id)
         => _players.TryGetValue(id, out var p) && !p.IsDead
@@ -390,10 +402,15 @@ public sealed class WorldSim
         SkillLevelingService.GrantUsage(p.Character, skill.Id);
         _events.Add(new SkillCastEvent(p.Id, skill));
 
-        // Who the skill's "Target" effects land on: the monsters it hit, or the caster for
-        // self/ally skills (in the open world a player's allies are just themselves, as in Lib solo).
+        // Who the skill's "Target" effects land on: the monsters it hit, or for self/ally skills the
+        // allies: the caster, plus (P4) for AllAllies skills the living party members within
+        // AoeRadius. SingleAlly stays on the caster until allies can be targeted.
         var hit = new List<SimMonster>();
         int damageDealt = 0;
+        var allies = new List<SimPlayer> { p };
+        if (skill.Target == SkillTarget.AllAllies)
+            allies.AddRange(PartyOnFace(p, p.Face).Where(o => !o.IsDead
+                && Vector2.Distance(o.Position, p.Position) <= CombatRules.AoeRadius));
 
         switch (skill.Target)
         {
@@ -421,14 +438,18 @@ public sealed class WorldSim
                 foreach (var m in MonstersOnFace(p.Face))
                     if (m.IsAlive && (m.TargetId == p.Id || m.Threat.ContainsKey(p.Id)))
                         m.AddThreat(p.Id, CombatRules.SkillThreat(skill));
-                if (LastingBuff.From(skill, p.Character.Name) is { } lasting)
-                    p.Character.ApplyLastingBuff(lasting);
-                if (skill.IsHealing)
+                foreach (var ally in allies)
                 {
-                    int heal = Math.Min(CombatRules.HealAmount(p.Character, skill),
-                                        p.Character.MaxHealth - p.Character.CurrentHealth);
-                    p.Character.Heal(heal);
-                    _events.Add(new HealedEvent(p.Id, heal));
+                    if (LastingBuff.From(skill, p.Character.Name) is { } lasting)
+                        ally.Character.ApplyLastingBuff(lasting);
+                    if (skill.IsHealing)
+                    {
+                        // The caster's healing power, on each ally.
+                        int heal = Math.Min(CombatRules.HealAmount(p.Character, skill),
+                                            ally.Character.MaxHealth - ally.Character.CurrentHealth);
+                        ally.Character.Heal(heal);
+                        _events.Add(new HealedEvent(ally.Id, heal));
+                    }
                 }
                 break;
         }
@@ -448,9 +469,15 @@ public sealed class WorldSim
                 continue;
             }
 
-            if (entry.ApplyTo != EffectTarget.Target || !onEnemies)
+            if (entry.ApplyTo != EffectTarget.Target)
             {
                 ApplyEffect(p, p.Character, null, effect);
+                continue;
+            }
+            if (!onEnemies)
+            {
+                for (int i = 0; i < allies.Count; i++)
+                    ApplyEffect(p, allies[i].Character, null, i == 0 ? effect : CloneEffect(effect));
                 continue;
             }
             for (int i = 0; i < hit.Count; i++)
@@ -523,13 +550,17 @@ public sealed class WorldSim
     }
 
     /// <summary>The killer first, then everyone else with threat on <paramref name="m"/> who is
-    /// still in the world on its face.</summary>
+    /// still in the world on its face, then (P4, Lib's party rule) the party members of any of
+    /// them who stand on its face too, whether they hit it or not.</summary>
     private List<SimPlayer> KillCredit(SimPlayer killer, SimMonster m)
     {
         var credit = new List<SimPlayer> { killer };
         foreach (int id in m.Threat.Keys)
             if (id != killer.Id && _players.TryGetValue(id, out var p) && p.Face == m.SpawnFace)
                 credit.Add(p);
+        foreach (var fighter in credit.ToList())
+            foreach (var member in PartyOnFace(fighter, m.SpawnFace))
+                if (!credit.Contains(member)) credit.Add(member);
         return credit;
     }
 

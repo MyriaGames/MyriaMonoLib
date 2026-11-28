@@ -35,12 +35,74 @@ public static class WorldHubNames
     public const string SetActiveJob = nameof(SetActiveJob);
     public const string Heal         = nameof(Heal);
 
+    // Client → realm, chat and parties (P4)
+    public const string SendChat            = nameof(SendChat);
+    public const string InviteToParty       = nameof(InviteToParty);
+    public const string AcceptPartyInvite   = nameof(AcceptPartyInvite);
+    public const string DeclinePartyInvite  = nameof(DeclinePartyInvite);
+    public const string LeaveParty          = nameof(LeaveParty);
+    public const string KickFromParty       = nameof(KickFromParty);
+    public const string TransferPartyLeader = nameof(TransferPartyLeader);
+
     // Realm → client
     public const string Snapshot  = nameof(Snapshot);
     public const string Events    = nameof(Events);
     public const string Character = nameof(Character);
     public const string Kicked    = nameof(Kicked);
+    public const string Chat        = nameof(Chat);          // ChatLine
+    public const string PartyInvite = nameof(PartyInvite);   // the inviter's character name
 }
+
+/// <summary>Chat channels (P4). <see cref="Say"/> reaches the players you can see (within
+/// <see cref="WorldMessages.PlayerInterestRadius"/>); <see cref="System"/> lines come from the realm.</summary>
+public static class ChatChannels
+{
+    public const string Say     = "say";
+    public const string Party   = "party";
+    public const string Global  = "global";
+    public const string Whisper = "whisper";
+    public const string System  = "system";
+
+    public static bool IsSendable(string channel) => channel is Say or Party or Global or Whisper;
+}
+
+/// <summary>
+/// One chat line (P4). Players' lines carry <see cref="From"/> and <see cref="Text"/>; a whisper
+/// you sent comes back to you with <see cref="To"/> set. Realm notices are <see cref="ChatChannels.System"/>
+/// lines with a <see cref="Code"/> (see <see cref="ChatCodes"/>) and its <see cref="Args"/>, so the
+/// client words them in its own language.
+/// </summary>
+public sealed record ChatLine(string Channel, string? From, string Text, string? To = null,
+                              string? Code = null, List<string>? Args = null);
+
+/// <summary>Codes of the realm's system chat lines.</summary>
+public static class ChatCodes
+{
+    public const string TooFast         = "too_fast";           // sending too many messages
+    public const string NotOnline       = "not_online";         // {0}: name
+    public const string NotInParty      = "not_in_party";
+    public const string InviteSent      = "invite_sent";        // {0}: name
+    public const string InviteDeclined  = "invite_declined";    // {0}: name
+    public const string NoInvite        = "no_invite";
+    public const string AlreadyInParty  = "already_in_party";   // {0}: name
+    public const string PartyFull       = "party_full";
+    public const string NotLeader       = "not_leader";
+    public const string NotAMember      = "not_a_member";       // {0}: name
+    public const string CantTargetSelf  = "cant_target_self";
+    public const string Joined          = "joined";             // {0}: name
+    public const string Left            = "left";               // {0}: name
+    public const string Kicked          = "kicked";             // {0}: name
+    public const string YouWereKicked   = "you_were_kicked";
+    public const string NewLeader       = "new_leader";         // {0}: name
+    public const string Disbanded       = "disbanded";
+}
+
+/// <summary>One member of the player's party, as the party frames show them.
+/// <see cref="Near"/>: within sight, so they share kills and group heals.</summary>
+public sealed record PartyMemberState(string Name, string Class, int Level, int Hp, int MaxHp, bool Dead, bool Near);
+
+/// <summary>The player's party (P4): its leader's name and every member, the player included.</summary>
+public sealed record PartyState(string Leader, List<PartyMemberState> Members);
 
 /// <summary>Answer to EnterWorld. On success the character as the realm has it (Lib save JSON),
 /// where it stands, and the world's time of day.</summary>
@@ -106,7 +168,7 @@ public sealed record OtherPlayerState(
 /// <see cref="LastInputSeq"/> is the last movement input the realm has applied.</summary>
 public sealed record WorldSnapshot(long Tick, float TimeOfDay, int LastInputSeq,
                                    PlayerState Self, List<MonsterState> Monsters,
-                                   List<OtherPlayerState> Players);
+                                   List<OtherPlayerState> Players, PartyState? Party = null);
 
 /// <summary>Kinds of <see cref="NetEvent"/>; mirror the sim's events.</summary>
 public enum NetEventKind

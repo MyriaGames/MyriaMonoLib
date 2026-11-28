@@ -152,10 +152,14 @@ public sealed class WorldReplica
 
     // ── From the realm ────────────────────────────────────────────────────────
 
+    /// <summary>The player's party as of the last snapshot (P4), or null.</summary>
+    public PartyState? Party { get; private set; }
+
     public void ApplySnapshot(WorldSnapshot s)
     {
         Clock.Set(s.TimeOfDay);
         LastAckedInput = s.LastInputSeq;
+        Party = s.Party;
 
         var self = s.Self;
         var c = Player.Character;

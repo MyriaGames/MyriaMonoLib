@@ -29,6 +29,8 @@ public sealed class SimPlayer
     public Skill?      PendingSkill  { get; internal set; }
     public bool        AutoMoving    { get; internal set; }
     public bool        IsDead        { get; internal set; }
+    /// <summary>The party the player is in (P4; the host decides membership), else null.</summary>
+    public int?        PartyId       { get; internal set; }
 
     /// <summary>Remaining cooldown per skill id, in seconds.</summary>
     public IReadOnlyDictionary<string, float> Cooldowns => CooldownsMutable;
