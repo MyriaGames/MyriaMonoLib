@@ -17,6 +17,7 @@ public static class WorldHubNames
     public const string StopAutoAttack = nameof(StopAutoAttack);
     public const string UseSkill       = nameof(UseSkill);
     public const string Respawn        = nameof(Respawn);
+    public const string TravelTo       = nameof(TravelTo);
     public const string LeaveWorld     = nameof(LeaveWorld);
 
     // Realm → client
@@ -56,13 +57,15 @@ public static class KickReasons
 /// can say which input they include (client-side prediction reconciles from there).</summary>
 public sealed record InputMessage(int Seq, float DirX, float DirZ);
 
-/// <summary>The local player as the realm sees it.</summary>
+/// <summary>The local player as the realm sees it. <see cref="Waypoints"/>: room ids of the shrines
+/// it has discovered (the realm owns discovery, travel and respawn).</summary>
 public sealed record PlayerState(
     float X, float Z, float Yaw, int Face,
     int Hp, int MaxHp, int Mp, int MaxMp,
     bool Dead, int? TargetId, bool AutoAttacking,
     Dictionary<string, float> Cooldowns,
-    List<string> Effects);
+    List<string> Effects,
+    List<int> Waypoints);
 
 /// <summary>One monster on the player's face.</summary>
 public sealed record MonsterState(
@@ -79,6 +82,7 @@ public enum NetEventKind
 {
     MonsterDamaged, Missed, Dodged, EffectApplied, ManaRestored, AreaHit, Healed, SkillCast,
     MonsterKilled, PlayerHit, PlayerDied, MoveDenied, FaceChanged,
+    WaypointDiscovered, Travelled,
 }
 
 /// <summary>

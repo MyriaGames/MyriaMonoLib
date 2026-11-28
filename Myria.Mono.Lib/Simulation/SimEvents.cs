@@ -3,6 +3,7 @@ using Myria.Lib.Core.Entities.Skills;
 using Myria.Lib.Core.Entities.Effects;
 using Myria.Mono.Lib.Combat;
 using Myria.Mono.Lib.Monsters;
+using Myria.Mono.Lib.Navigation;
 
 namespace Myria.Mono.Lib.Simulation;
 
@@ -54,3 +55,32 @@ public sealed record MoveDeniedEvent(int PlayerId, Room Room) : SimEvent(PlayerI
 
 /// <summary>The player walked from one navmesh face onto another.</summary>
 public sealed record FaceChangedEvent(int PlayerId, int FromFace, int ToFace) : SimEvent(PlayerId);
+
+/// <summary>The player found a waypoint shrine (walked into its city, or used it).</summary>
+public sealed record WaypointDiscoveredEvent(int PlayerId, Waypoint Waypoint) : SimEvent(PlayerId);
+
+/// <summary>The player fast-travelled to <see cref="Waypoint"/>.</summary>
+public sealed record TravelledEvent(int PlayerId, Waypoint Waypoint) : SimEvent(PlayerId);
+
+/// <summary>What a kill paid, for presenting it: the same shape offline (from a
+/// <see cref="KillReward"/>) and online (from the realm's event).</summary>
+public sealed record KillSummary(long Xp, IReadOnlyList<Net.LootLine> Loot, IReadOnlyList<string> QuestNames, int DroppedCount)
+{
+    public static KillSummary From(KillReward r) => new(r.Xp,
+        r.Looted.GroupBy(i => i.Name).Select(g => new Net.LootLine(g.Key, g.Sum(i => Math.Max(1, i.StackSize)))).ToList(),
+        r.QuestsCompleted.Select(q => q.Name).ToList(),
+        r.Dropped.Count);
+}
+
+/// <summary>Online only: the player killed a monster on the realm (the realm already paid it; the
+/// updated character follows).</summary>
+public sealed record RemoteKillEvent(int PlayerId, SimMonster Monster, KillSummary Summary) : SimEvent(PlayerId);
+
+/// <summary>Online only: the realm refused a skill the client asked for (the answer arrives later).</summary>
+public sealed record SkillRefusedEvent(int PlayerId, SkillUse Result) : SimEvent(PlayerId);
+
+/// <summary>Online only: the realm refused a fast-travel request.</summary>
+public sealed record TravelRefusedEvent(int PlayerId, TravelResult Result) : SimEvent(PlayerId);
+
+/// <summary>Online only: the game connection ended (kicked, or the realm went away).</summary>
+public sealed record DisconnectedEvent(int PlayerId, string? Reason) : SimEvent(PlayerId);

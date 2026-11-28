@@ -19,7 +19,8 @@ public static class WorldMessages
             c.CurrentHealth, c.MaxHealth, c.CurrentMana, c.MaxMana,
             player.IsDead, player.Target?.Id, player.AutoAttacking,
             new Dictionary<string, float>(player.Cooldowns),
-            c.ActiveEffects.Select(e => e.DefinitionId).ToList());
+            c.ActiveEffects.Select(e => e.DefinitionId).ToList(),
+            player.DiscoveredWaypoints.Order().ToList());
 
         var monsters = sim.MonstersOnFace(player.Face).Select(Monster).ToList();
         return new WorldSnapshot(tick, timeOfDay, lastInputSeq, self, monsters);
@@ -42,19 +43,22 @@ public static class WorldMessages
         HealedEvent h         => new(NetEventKind.Healed, Amount: h.Amount),
         SkillCastEvent s      => new(NetEventKind.SkillCast, Code: s.Skill.Id),
         MonsterKilledEvent k  => new(NetEventKind.MonsterKilled, k.Monster.Id, k.Reward.Xp,
-                                     Items: k.Reward.Looted.GroupBy(i => i.Name)
-                                                 .Select(g => new LootLine(g.Key, g.Sum(i => Math.Max(1, i.StackSize))))
-                                                 .ToList(),
+                                     Items: KillSummary.From(k.Reward).Loot.ToList(),
                                      Quests: k.Reward.QuestsCompleted.Select(q => q.Name).ToList(),
                                      Dropped: k.Reward.Dropped.Count),
         PlayerHitEvent hit    => new(NetEventKind.PlayerHit, hit.Monster.Id, hit.Damage),
         PlayerDiedEvent       => new(NetEventKind.PlayerDied),
         MoveDeniedEvent md    => new(NetEventKind.MoveDenied, Count: md.Room.Id),
         FaceChangedEvent f    => new(NetEventKind.FaceChanged, Count: f.ToFace, Amount: f.FromFace),
+        WaypointDiscoveredEvent w => new(NetEventKind.WaypointDiscovered, Count: w.Waypoint.RoomId, Text: w.Waypoint.Name),
+        TravelledEvent t      => new(NetEventKind.Travelled, Count: t.Waypoint.RoomId, Text: t.Waypoint.Name),
         _                     => null,
     };
 
     /// <summary>True for events after which the character itself changed in ways a snapshot doesn't
     /// carry (XP, level, inventory, quests), so the realm sends the character again.</summary>
     public static bool ChangesCharacter(SimEvent e) => e is MonsterKilledEvent or PlayerDiedEvent;
+
+    /// <summary>True for events after which the realm should save soon (worth not losing on a crash).</summary>
+    public static bool WorthSaving(SimEvent e) => e is WaypointDiscoveredEvent;
 }

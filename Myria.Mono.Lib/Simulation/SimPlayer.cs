@@ -39,6 +39,10 @@ public sealed class SimPlayer
     internal float   ManaRegenTimer;
     internal float   EffectTickTimer;
 
+    /// <summary>Room ids of the waypoint shrines this player has discovered.</summary>
+    public IReadOnlyCollection<int> DiscoveredWaypoints => DiscoveredMutable;
+    internal HashSet<int> DiscoveredMutable { get; } = new();
+
     internal SimPlayer(int id, Character character, Vector2 position, int face)
     {
         Id        = id;

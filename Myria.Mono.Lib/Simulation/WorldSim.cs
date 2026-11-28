@@ -17,6 +17,9 @@ namespace Myria.Mono.Lib.Simulation;
 /// <summary>Outcome of asking to use a skill. Stunned and Silenced are Lib effects on the player.</summary>
 public enum SkillUse { Cast, Queued, NotReady, NotEnoughMana, NoTarget, Unavailable, Stunned, Silenced }
 
+/// <summary>Outcome of asking to fast-travel.</summary>
+public enum TravelResult { Travelled, NotAtWaypoint, NotDiscovered, Unavailable }
+
 /// <summary>
 /// The real-time world simulation host (P0, option A): players, the monsters around them, movement,
 /// combat, death and mana regen, advanced by <see cref="Tick"/>. Frontends only send intents
@@ -47,25 +50,37 @@ public sealed class WorldSim
     /// <param name="canEnter">Whether a character meets a room's access requirements.</param>
     /// <param name="isNight">Open plains (grass/dirt faces) only spawn monsters at night.</param>
     /// <param name="rng">Randomness for spawns and combat rolls; seed it for reproducible runs.</param>
+    /// <param name="waypoints">The world's shrines (<see cref="Waypoints.Build"/>); none if omitted.</param>
     public WorldSim(NavMesh mesh, SpawnZoneLayout layout, Func<int, Room?> roomById,
-                    Func<Character, Room, bool> canEnter, Func<bool> isNight, Random? rng = null)
+                    Func<Character, Room, bool> canEnter, Func<bool> isNight, Random? rng = null,
+                    IReadOnlyList<Waypoint>? waypoints = null)
     {
-        _mesh     = mesh;
-        _layout   = layout;
-        _roomById = roomById;
-        _canEnter = canEnter;
-        _isNight  = isNight;
-        _rng      = rng ?? Random.Shared;
+        _mesh      = mesh;
+        _layout    = layout;
+        _roomById  = roomById;
+        _canEnter  = canEnter;
+        _isNight   = isNight;
+        _rng       = rng ?? Random.Shared;
+        _waypoints = waypoints ?? [];
     }
 
+    private readonly IReadOnlyList<Waypoint> _waypoints;
+
     public NavMesh Mesh => _mesh;
+    public IReadOnlyList<Waypoint> WorldWaypoints => _waypoints;
 
     // ── Players ───────────────────────────────────────────────────────────────
 
-    public SimPlayer AddPlayer(int id, Character character, Vector2 position)
+    /// <param name="discoveredWaypoints">Room ids of the shrines the character already found (saved
+    /// by the host). Standing in a city discovers its shrine right away.</param>
+    public SimPlayer AddPlayer(int id, Character character, Vector2 position, IEnumerable<int>? discoveredWaypoints = null)
     {
         var p = new SimPlayer(id, character, position, _mesh.FindFaceIndex(position));
+        if (discoveredWaypoints != null)
+            foreach (int room in discoveredWaypoints)
+                if (Waypoints.InRoom(_waypoints, room) != null) p.DiscoveredMutable.Add(room);
         _players[id] = p;
+        DiscoverWaypointOnFace(p);
         return p;
     }
 
@@ -177,6 +192,47 @@ public sealed class WorldSim
         p.Face          = _mesh.FindFaceIndex(position);
         p.MoveDirection = Vector2.Zero;
         p.ClearCombat();
+        DiscoverWaypointOnFace(p);
+    }
+
+    /// <summary>
+    /// Fast travel: a living player standing at a shrine (which discovers it) goes to the shrine in
+    /// <paramref name="roomId"/>, if it has discovered that one. The realm runs this, so travel can't
+    /// be faked.
+    /// </summary>
+    public TravelResult TravelTo(int id, int roomId)
+    {
+        if (!_players.TryGetValue(id, out var p) || p.IsDead) return TravelResult.Unavailable;
+        if (Waypoints.Near(_waypoints, p.Position) is not { } here) return TravelResult.NotAtWaypoint;
+        Discover(p, here);
+        if (Waypoints.InRoom(_waypoints, roomId) is not { } dest || !p.DiscoveredMutable.Contains(roomId))
+            return TravelResult.NotDiscovered;
+        if (Waypoints.TravelSpot(_mesh, dest) is not { } spot) return TravelResult.Unavailable;
+
+        Teleport(id, spot);
+        _events.Add(new TravelledEvent(p.Id, dest));
+        return TravelResult.Travelled;
+    }
+
+    /// <summary>Brings a dead player back at the nearest shrine it has discovered (or the world
+    /// origin), the respawn rule offline and online share.</summary>
+    public void RespawnAtNearestWaypoint(int id)
+    {
+        if (!_players.TryGetValue(id, out var p) || !p.IsDead) return;
+        var known = _waypoints.Where(w => p.DiscoveredMutable.Contains(w.RoomId)).Select(w => w.Position);
+        var spot = SpawnLocator.ResolveRespawn(_mesh, p.Position, known,
+            roomId => roomId is not int r || _roomById(r) is not { } room || _canEnter(p.Character, room));
+        Respawn(id, spot);
+    }
+
+    private void DiscoverWaypointOnFace(SimPlayer p)
+    {
+        if (p.Face >= 0 && Waypoints.InRoom(_waypoints, _mesh.Faces[p.Face].RoomId) is { } wp) Discover(p, wp);
+    }
+
+    private void Discover(SimPlayer p, Waypoint wp)
+    {
+        if (p.DiscoveredMutable.Add(wp.RoomId)) _events.Add(new WaypointDiscoveredEvent(p.Id, wp));
     }
 
     /// <summary>Brings a dead player back at <paramref name="position"/> with full HP and MP. Every
@@ -272,24 +328,20 @@ public sealed class WorldSim
 
     private void Move(SimPlayer p, Vector2 dir, float dt)
     {
-        var candidate = p.Position + dir * SimPlayer.MoveSpeed * dt;
-        int face = _mesh.FindFaceIndex(candidate);
-        if (face < 0) return;
-
-        if (face != p.Face)
+        var step = Movement.Step(_mesh, _roomById, _canEnter, p.Character, p.Position, p.Face, dir, dt);
+        if (!step.Moved)
         {
-            var room = _mesh.Faces[face].RoomId is int roomId ? _roomById(roomId) : null;
-            if (room != null && !_canEnter(p.Character, room))
-            {
-                _events.Add(new MoveDeniedEvent(p.Id, room));
-                return;
-            }
-            _events.Add(new FaceChangedEvent(p.Id, p.Face, face));
-            p.Face = face;
+            if (step.Denied != null) _events.Add(new MoveDeniedEvent(p.Id, step.Denied));
+            return;
         }
-
-        p.Position = candidate;
-        p.Yaw      = MathF.Atan2(dir.X, dir.Y);
+        if (step.Face != p.Face)
+        {
+            _events.Add(new FaceChangedEvent(p.Id, p.Face, step.Face));
+            p.Face = step.Face;
+            DiscoverWaypointOnFace(p);
+        }
+        p.Position = step.Position;
+        p.Yaw      = step.Yaw;
     }
 
     // ── Combat ────────────────────────────────────────────────────────────────

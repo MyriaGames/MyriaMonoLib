@@ -49,9 +49,28 @@ public sealed class SimMonster
     // combat turn. The AI pauses while stunned.
     /// <summary>Player whose skill last put an effect on it; damage over time is credited to them.</summary>
     public int?  EffectSourceId { get; set; }
-    public bool  IsPoisoned => CombatRules.IsPoisoned(Data);
-    public bool  IsStunned  => CombatRules.IsStunned(Data);
+    public bool  IsPoisoned => _remotePoisoned ?? CombatRules.IsPoisoned(Data);
+    public bool  IsStunned  => _remoteStunned  ?? CombatRules.IsStunned(Data);
     internal float EffectTickTimer;
+
+    // Online, the client only mirrors monsters the realm runs (see Net.WorldReplica): their status
+    // comes from snapshots instead of local effects.
+    private bool? _remotePoisoned, _remoteStunned;
+
+    /// <summary>
+    /// Mirrors the realm's state of this monster (online client only): HP, AI state, facing, status
+    /// and the respawn countdown. The position is left to the caller, which smooths it toward
+    /// <see cref="Net.MonsterState.X"/>/<see cref="Net.MonsterState.Z"/>.
+    /// </summary>
+    public void ApplyRemote(Net.MonsterState s)
+    {
+        Data.CurrentHealth = s.Hp;
+        State              = (MonsterAiState)s.State;
+        Yaw                = s.Yaw;
+        _remotePoisoned    = s.Poisoned;
+        _remoteStunned     = s.Stunned;
+        _respawnTimer      = s.Hp <= 0 && s.RespawnIn > 0f ? s.RespawnIn : -1f;
+    }
 
     private float _attackTimer  = AttackInterval;
     private float _respawnTimer = -1f;          // -1 = not started
