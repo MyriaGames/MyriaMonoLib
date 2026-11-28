@@ -194,7 +194,8 @@ public sealed class CharacterActions(Character player, Func<int?> currentRoomId,
     public EquipItemResult Equip(ItemRef item)
     {
         if (Resolve(item) is not EquipmentItem eq) return new EquipItemResult(false, "item_not_found");
-        if (!eq.IsUsableBy(player))               return new EquipItemResult(false, "wrong_class");
+        if (!eq.FitsClass(player))                return new EquipItemResult(false, "wrong_class");
+        if (!eq.MeetsLevel(player))               return new EquipItemResult(false, "level_too_low");
 
         EquipmentItem? displaced = GetSlot(eq.SlotType);
         player.Inventory.RemoveItem(eq);

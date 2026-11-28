@@ -3,6 +3,7 @@ using Myria.Lib.Core.Entities.Characters;
 using Myria.Lib.Core.Entities.Maps;
 using Myria.Lib.Core.Entities;
 using Myria.Lib.Core.Entities.Effects;
+using Myria.Lib.Core.Entities.Items;
 using Myria.Lib.Core.Entities.Skills;
 using Myria.Lib.Core.Services;
 using Myria.Lib.Core.Systems;
@@ -45,6 +46,8 @@ public sealed class WorldSim
     private readonly Dictionary<int, SimMonster> _monstersById = new();
     private int _nextMonsterId;
     private readonly List<SimEvent> _events = new();
+    private readonly List<GroundDrop> _drops = new();
+    private int _nextDropId;
 
     /// <param name="roomById">Room for a room id, or null.</param>
     /// <param name="canEnter">Whether a character meets a room's access requirements.</param>
@@ -73,21 +76,30 @@ public sealed class WorldSim
 
     /// <param name="discoveredWaypoints">Room ids of the shrines the character already found (saved
     /// by the host). Standing in a city discovers its shrine right away.</param>
-    public SimPlayer AddPlayer(int id, Character character, Vector2 position, IEnumerable<int>? discoveredWaypoints = null)
+    /// <param name="visitedFaces">Navmesh faces the character has walked on before (saved by the
+    /// host; the world map reveals their labels). Faces the mesh doesn't have are dropped.</param>
+    public SimPlayer AddPlayer(int id, Character character, Vector2 position, IEnumerable<int>? discoveredWaypoints = null,
+                               IEnumerable<int>? visitedFaces = null)
     {
         var p = new SimPlayer(id, character, position, _mesh.FindFaceIndex(position));
         if (discoveredWaypoints != null)
             foreach (int room in discoveredWaypoints)
                 if (Waypoints.InRoom(_waypoints, room) != null) p.DiscoveredMutable.Add(room);
+        if (visitedFaces != null)
+            foreach (int face in visitedFaces)
+                if (face >= 0 && face < _mesh.Faces.Length) p.VisitedMutable.Add(face);
         _players[id] = p;
-        DiscoverWaypointOnFace(p);
+        Visit(p);
         return p;
     }
 
-    /// <summary>Takes a player out of the world; monsters forget them.</summary>
+    /// <summary>Takes a player out of the world; monsters forget them, and their loot on the
+    /// ground is gone.</summary>
     public void RemovePlayer(int id)
     {
-        if (_players.Remove(id)) ForgetPlayer(id);
+        if (!_players.Remove(id)) return;
+        ForgetPlayer(id);
+        _drops.RemoveAll(d => d.OwnerId == id);
     }
 
     private void ForgetPlayer(int id)
@@ -223,7 +235,7 @@ public sealed class WorldSim
         p.Face          = _mesh.FindFaceIndex(position);
         p.MoveDirection = Vector2.Zero;
         p.ClearCombat();
-        DiscoverWaypointOnFace(p);
+        Visit(p);
     }
 
     /// <summary>
@@ -256,6 +268,13 @@ public sealed class WorldSim
         Respawn(id, spot);
     }
 
+    /// <summary>The player stands on a face: it's visited, and a city there discovers its shrine.</summary>
+    private void Visit(SimPlayer p)
+    {
+        if (p.Face >= 0) p.VisitedMutable.Add(p.Face);
+        DiscoverWaypointOnFace(p);
+    }
+
     private void DiscoverWaypointOnFace(SimPlayer p)
     {
         if (p.Face >= 0 && Waypoints.InRoom(_waypoints, _mesh.Faces[p.Face].RoomId) is { } wp) Discover(p, wp);
@@ -279,6 +298,65 @@ public sealed class WorldSim
         Teleport(id, position);
         p.Yaw = 0f;
         ForgetPlayer(id);
+    }
+
+    // ── Ground loot ───────────────────────────────────────────────────────────
+
+    /// <summary>How close (world units) a player must stand to pick up loot.</summary>
+    public const float PickupRange = 3f;
+    /// <summary>Drops kept per player; the oldest goes first, so a full bag can't pile up forever.</summary>
+    public const int MaxDropsPerPlayer = 20;
+
+    /// <summary>The loot <paramref name="id"/> has lying on the ground.</summary>
+    public IReadOnlyList<GroundDrop> DropsOf(int id) => _drops.Where(d => d.OwnerId == id).ToList();
+
+    /// <summary>Whether some of the player's loot lies within <see cref="PickupRange"/>.</summary>
+    public bool IsNearLoot(int id)
+        => _players.TryGetValue(id, out var p) && !p.IsDead && _drops.Any(d => InReach(p, d));
+
+    /// <summary>
+    /// Picks up the player's loot within reach, as much as fits (all-or-nothing per item, as with
+    /// kills). What doesn't fit stays on the ground. A dead player picks up nothing.
+    /// </summary>
+    public PickupResult PickUpLoot(int id)
+    {
+        if (!_players.TryGetValue(id, out var p) || p.IsDead) return PickupResult.Nothing;
+        var near = _drops.Where(d => InReach(p, d)).ToList();
+        if (near.Count == 0) return PickupResult.Nothing;
+
+        var picked = new List<Item>();
+        bool full = false;
+        foreach (var drop in near)
+        {
+            foreach (var item in drop.Items.ToList())
+            {
+                int count = item.StackSize;   // AddItem drains StackSize while merging into stacks
+                if (p.Character.Inventory.AddItem(item, p.Character))
+                {
+                    var copy = item.CloneOne();
+                    copy.StackSize = count;
+                    picked.Add(copy);
+                    drop.Items.Remove(item);
+                }
+                else full = true;
+            }
+            if (drop.Items.Count == 0) _drops.Remove(drop);
+        }
+        var lines = picked.GroupBy(i => i.Name)
+                          .Select(g => new Net.LootLine(g.Key, g.Sum(i => Math.Max(1, i.StackSize)))).ToList();
+        return new PickupResult(true, lines, full);
+    }
+
+    private static bool InReach(SimPlayer p, GroundDrop d)
+        => d.OwnerId == p.Id && Vector2.Distance(p.Position, d.Position) <= PickupRange;
+
+    private void Drop(SimPlayer owner, Vector2 at, IReadOnlyList<Item> items)
+    {
+        // Own copies: a monster's fixed loot table hands out the same Item objects every kill.
+        var copies = items.Select(i => { var c = i.CloneOne(); c.StackSize = i.StackSize; return c; }).ToList();
+        _drops.Add(new GroundDrop(++_nextDropId, owner.Id, at, copies));
+        var mine = _drops.Where(d => d.OwnerId == owner.Id).ToList();
+        if (mine.Count > MaxDropsPerPlayer) _drops.Remove(mine[0]);
     }
 
     // ── Tick ──────────────────────────────────────────────────────────────────
@@ -368,7 +446,7 @@ public sealed class WorldSim
         {
             _events.Add(new FaceChangedEvent(p.Id, p.Face, step.Face));
             p.Face = step.Face;
-            DiscoverWaypointOnFace(p);
+            Visit(p);
         }
         p.Position = step.Position;
         p.Yaw      = step.Yaw;
@@ -540,6 +618,7 @@ public sealed class WorldSim
         {
             var reward = p.IsDead ? KillRewards.GrantQuestCredit(p.Character, m.Data, roomId)
                                   : KillRewards.Grant(p.Character, m.Data, roomId);
+            if (reward.Dropped.Count > 0) Drop(p, m.Position, reward.Dropped);
             _events.Add(new MonsterKilledEvent(p.Id, m, reward));
         }
 

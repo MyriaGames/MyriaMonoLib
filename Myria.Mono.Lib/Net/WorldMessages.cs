@@ -19,7 +19,7 @@ public static class WorldMessages
     public const float PlayerInterestRadius = 80f;
 
     /// <summary>What <paramref name="player"/> sees: itself, the monsters on its face, and the other
-    /// players within <see cref="PlayerInterestRadius"/>.</summary>
+    /// players within <see cref="PlayerInterestRadius"/>, and its own loot on the ground.</summary>
     public static WorldSnapshot Snapshot(WorldSim sim, SimPlayer player, long tick, float timeOfDay, int lastInputSeq)
     {
         var c = player.Character;
@@ -35,7 +35,8 @@ public static class WorldMessages
         var others = sim.Players
             .Where(o => o != player && System.Numerics.Vector2.Distance(o.Position, player.Position) <= PlayerInterestRadius)
             .Select(Other).ToList();
-        return new WorldSnapshot(tick, timeOfDay, lastInputSeq, self, monsters, others);
+        var drops = sim.DropsOf(player.Id).Select(d => new GroundDropState(d.Id, d.Position.X, d.Position.Y)).ToList();
+        return new WorldSnapshot(tick, timeOfDay, lastInputSeq, self, monsters, others, Drops: drops);
     }
 
     public static OtherPlayerState Other(SimPlayer p) => new(

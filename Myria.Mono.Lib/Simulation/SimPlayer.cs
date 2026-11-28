@@ -45,6 +45,10 @@ public sealed class SimPlayer
     public IReadOnlyCollection<int> DiscoveredWaypoints => DiscoveredMutable;
     internal HashSet<int> DiscoveredMutable { get; } = new();
 
+    /// <summary>Navmesh faces this player has walked on (the world map reveals their labels).</summary>
+    public IReadOnlyCollection<int> VisitedFaces => VisitedMutable;
+    internal HashSet<int> VisitedMutable { get; } = new();
+
     internal SimPlayer(int id, Character character, Vector2 position, int face)
     {
         Id        = id;

@@ -34,6 +34,7 @@ public static class WorldHubNames
     public const string ChangeClass  = nameof(ChangeClass);
     public const string SetActiveJob = nameof(SetActiveJob);
     public const string Heal         = nameof(Heal);
+    public const string PickUpLoot   = nameof(PickUpLoot);   // ActionReply<PickupResult>
 
     // Client → realm, chat and parties (P4)
     public const string SendChat            = nameof(SendChat);
@@ -106,8 +107,9 @@ public sealed record PartyState(string Leader, List<PartyMemberState> Members);
 
 /// <summary>Answer to EnterWorld. On success the character as the realm has it (Lib save JSON),
 /// where it stands, and the world's time of day.</summary>
+/// <see cref="VisitedFaces"/>: the navmesh faces it has explored, for the world map.
 public sealed record EnterWorldResult(bool Ok, string? Error, string? CharacterJson,
-                                      float X, float Z, float TimeOfDay)
+                                      float X, float Z, float TimeOfDay, List<int>? VisitedFaces = null)
 {
     public static EnterWorldResult Fail(string error) => new(false, error, null, 0, 0, 0);
 }
@@ -168,7 +170,11 @@ public sealed record OtherPlayerState(
 /// <see cref="LastInputSeq"/> is the last movement input the realm has applied.</summary>
 public sealed record WorldSnapshot(long Tick, float TimeOfDay, int LastInputSeq,
                                    PlayerState Self, List<MonsterState> Monsters,
-                                   List<OtherPlayerState> Players, PartyState? Party = null);
+                                   List<OtherPlayerState> Players, PartyState? Party = null,
+                                   List<GroundDropState>? Drops = null);
+
+/// <summary>Some of the player's own loot lying on the ground (P4: it didn't fit the bags).</summary>
+public sealed record GroundDropState(int Id, float X, float Z);
 
 /// <summary>Kinds of <see cref="NetEvent"/>; mirror the sim's events.</summary>
 public enum NetEventKind
