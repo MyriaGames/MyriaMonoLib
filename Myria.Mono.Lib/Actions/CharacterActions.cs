@@ -153,9 +153,11 @@ public sealed class CharacterActions(Character player, Func<int?> currentRoomId,
         return GameActionResult.Ok;
     }
 
-    /// <remarks>Server rules: the return NPC must be here and the objectives are re-verified
-    /// (item counts recounted from the inventory) before any reward. The old inline code granted
-    /// rewards for whatever quest instance it was handed.</remarks>
+    /// <remarks>Server rules (as the classic realm's GameHub): the return NPC must be here, the
+    /// objectives are re-verified (item counts recounted from the inventory), the rewards must fit
+    /// (GrantRewards drops what doesn't, so a full purse or bag refuses the hand-in instead), and the
+    /// required items are taken from the bag (V02: they used to stay, and one stack could serve
+    /// several quests).</remarks>
     public GameActionResult TurnInQuest(string questId)
     {
         var active = player.ActiveQuests.FirstOrDefault(q => q.Id == questId);
@@ -166,7 +168,9 @@ public sealed class CharacterActions(Character player, Func<int?> currentRoomId,
 
         QuestManager.UpdateItemProgress(player);
         if (!QuestManager.ObjectivesMet(active)) return GameActionResult.Fail("objectives_not_met");
+        if (!active.CanReceiveRewards(player)) return GameActionResult.Fail("rewards_dont_fit");
 
+        QuestManager.ConsumeRequiredItems(player, active);   // the bag pays the delivery
         active.GrantRewards(player);
         if (active.IsRepeatable)
         {
