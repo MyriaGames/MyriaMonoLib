@@ -38,7 +38,6 @@ public sealed class WorldSim
     private readonly SpawnZoneLayout _layout;
     private readonly Func<int, Room?> _roomById;
     private readonly Func<Character, Room, bool> _canEnter;
-    private readonly Func<bool> _isNight;
     private readonly Random _rng;
 
     private readonly Dictionary<int, SimPlayer> _players = new();
@@ -51,18 +50,16 @@ public sealed class WorldSim
 
     /// <param name="roomById">Room for a room id, or null.</param>
     /// <param name="canEnter">Whether a character meets a room's access requirements.</param>
-    /// <param name="isNight">Open plains (grass/dirt faces) only spawn monsters at night.</param>
     /// <param name="rng">Randomness for spawns and combat rolls; seed it for reproducible runs.</param>
     /// <param name="waypoints">The world's shrines (<see cref="Waypoints.Build"/>); none if omitted.</param>
     public WorldSim(NavMesh mesh, SpawnZoneLayout layout, Func<int, Room?> roomById,
-                    Func<Character, Room, bool> canEnter, Func<bool> isNight, Random? rng = null,
+                    Func<Character, Room, bool> canEnter, Random? rng = null,
                     IReadOnlyList<Waypoint>? waypoints = null)
     {
         _mesh      = mesh;
         _layout    = layout;
         _roomById  = roomById;
         _canEnter  = canEnter;
-        _isNight   = isNight;
         _rng       = rng ?? Random.Shared;
         _waypoints = waypoints ?? [];
     }
@@ -133,9 +130,7 @@ public sealed class WorldSim
     // ── Monsters ──────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// The monsters living on a face, spawning them on first request. Open plains (grass/dirt) have
-    /// none by day, and that isn't cached: it's checked again on every request, so they appear once
-    /// night falls.
+    /// The monsters living on a face, spawning them on first request, at any time of day.
     /// </summary>
     public IReadOnlyList<SimMonster> MonstersOnFace(int face)
     {
@@ -143,7 +138,6 @@ public sealed class WorldSim
         if (_faceMonsters.TryGetValue(face, out var existing)) return existing;
 
         var navFace = _mesh.Faces[face];
-        if (navFace.Terrain is "grass" or "dirt" && !_isNight()) return [];
 
         var list = new List<SimMonster>();
         if (navFace.RoomId is int roomId && _roomById(roomId) is { HasMonsters: true } room)

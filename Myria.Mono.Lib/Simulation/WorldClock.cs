@@ -1,8 +1,8 @@
 namespace Myria.Mono.Lib.Simulation;
 
 /// <summary>
-/// The world's time of day. It decides when the open plains spawn monsters (night only), so on the
-/// Mono realm it's the server's clock, sent to clients; offline the client runs its own.
+/// The world's time of day (light, sky, the night tag). On the Mono realm it's the server's clock,
+/// sent to clients so everyone sees the same; offline the client runs its own.
 /// <see cref="TimeOfDay"/> is in [0, 1): 0 = midnight, 0.25 = dawn, 0.5 = noon, 0.75 = dusk.
 /// </summary>
 public sealed class WorldClock
@@ -14,7 +14,7 @@ public sealed class WorldClock
 
     public WorldClock(float timeOfDay = 0.35f) => Set(timeOfDay);  // start near morning
 
-    /// <summary>True between dusk (0.78) and dawn (0.22): outdoor areas become dangerous.</summary>
+    /// <summary>True between dusk (0.78) and dawn (0.22).</summary>
     public bool IsNight => TimeOfDay < 0.22f || TimeOfDay > 0.78f;
 
     public void Advance(float dt) => Set(TimeOfDay + dt / SecondsPerDay);

@@ -72,7 +72,11 @@ public sealed class SimMonster
         _remotePoisoned    = s.Poisoned;
         _remoteStunned     = s.Stunned;
         _respawnTimer      = s.Hp <= 0 && s.RespawnIn > 0f ? s.RespawnIn : -1f;
+        RemoteTargetName   = s.Target;
     }
+
+    /// <summary>Online only: the name of the player the realm's copy of this monster is after.</summary>
+    public string? RemoteTargetName { get; private set; }
 
     private float _attackTimer  = AttackInterval;
     private float _respawnTimer = -1f;          // -1 = not started

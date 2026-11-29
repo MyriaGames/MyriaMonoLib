@@ -194,28 +194,41 @@ public sealed class CharacterActions(Character player, Func<int?> currentRoomId,
     /// <summary>Gear can't be changed mid-fight or while dead (the classic realm's V02-013 rule).</summary>
     private string? GearLocked() => player.CurrentHealth <= 0 ? "dead" : _isInCombat() ? "in_combat" : null;
 
-    public EquipItemResult Equip(ItemRef item)
+    /// <param name="slot">A chosen slot key (dropped on a slot in the inventory window, e.g. one of the
+    /// ring slots); null: the item's own slot, as Lib picks it.</param>
+    public EquipItemResult Equip(ItemRef item, string? slot = null)
     {
         if (GearLocked() is { } locked) return new EquipItemResult(false, locked);
         if (Resolve(item) is not EquipmentItem eq) return new EquipItemResult(false, "item_not_found");
         if (!eq.FitsClass(player))                return new EquipItemResult(false, "wrong_class");
         if (!eq.MeetsLevel(player))               return new EquipItemResult(false, "level_too_low");
+        if (slot != null && !EquipmentType.SlotsFor(eq.SlotType, eq.ToolType).Contains(slot, StringComparer.OrdinalIgnoreCase))
+            return new EquipItemResult(false, "wrong_slot");
 
-        EquipmentItem? displaced = GetSlot(eq.SlotType);
-        player.Inventory.RemoveItem(eq);
-        // Can't fail: removing the equipped item just freed a slot.
-        if (displaced != null) player.Inventory.AddItem(displaced, player);
-        SetSlot(eq.SlotType, eq);
+        // Lib's shared rule (v0.3 equipment revamp): the item's slot - the first free ring slot for a
+        // ring, the tool slot of its type - and two-handed weapons clear the off-hand.
+        if (!player.Inventory.SwapEquipment(eq, player, slot, out var reason))
+            return new EquipItemResult(false, reason?.Contains("both hands") == true ? "two_handed" : "cannot_equip");
         return new EquipItemResult(true, null);
+    }
+
+    /// <summary>Uses one of a consumable (a potion): not in a fight or while dead, like gear.</summary>
+    public GameActionResult UseItem(ItemRef item)
+    {
+        if (GearLocked() is { } locked) return GameActionResult.Fail(locked);
+        if (Resolve(item) is not ConsumableItem consumable) return GameActionResult.Fail("not_usable");
+        consumable.Use(player);
+        player.Inventory.ConsumeOne(consumable);
+        return GameActionResult.Ok;
     }
 
     public GameActionResult Unequip(string slot)
     {
         if (GearLocked() is { } locked) return GameActionResult.Fail(locked);
-        var item = GetSlot(slot);
+        // any slot key (EquipmentType.AllSlots: Weapon, OffHand, ..., Ring1-Ring6, Accessory, Tool:Ore, ...)
+        var item = player.InSlot(slot);
         if (item == null) return GameActionResult.Fail("slot_empty");
-        if (!player.Inventory.AddItem(item, player, "unequip")) return GameActionResult.Fail("inventory_full");
-        SetSlot(slot, null);
+        if (!player.Inventory.UnequipSlot(slot, player)) return GameActionResult.Fail("inventory_full");
         return GameActionResult.Ok;
     }
 
@@ -285,21 +298,4 @@ public sealed class CharacterActions(Character player, Func<int?> currentRoomId,
         return items.FirstOrDefault(i => i.Id == r.Id);
     }
 
-    private EquipmentItem? GetSlot(string slot) => slot switch
-    {
-        EquipmentType.Weapon    => player.WeaponSlot,
-        EquipmentType.Armor     => player.ArmorSlot,
-        EquipmentType.Accessory => player.AccessorySlot,
-        _                       => null,
-    };
-
-    private void SetSlot(string slot, EquipmentItem? item)
-    {
-        switch (slot)
-        {
-            case EquipmentType.Weapon:    player.WeaponSlot    = item; break;
-            case EquipmentType.Armor:     player.ArmorSlot     = item; break;
-            case EquipmentType.Accessory: player.AccessorySlot = item; break;
-        }
-    }
 }

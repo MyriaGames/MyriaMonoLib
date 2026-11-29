@@ -29,7 +29,8 @@ public static class WorldHubNames
     public const string Sell         = nameof(Sell);
     public const string AcceptQuest  = nameof(AcceptQuest);
     public const string TurnInQuest  = nameof(TurnInQuest);
-    public const string Equip        = nameof(Equip);
+    public const string Equip        = nameof(Equip);          // ItemRef, slot key or null
+    public const string UseItem      = nameof(UseItem);        // ItemRef (a consumable)
     public const string Unequip      = nameof(Unequip);
     public const string ChangeClass  = nameof(ChangeClass);
     public const string SetActiveJob = nameof(SetActiveJob);
@@ -400,7 +401,8 @@ public sealed record PlayerState(
 /// <summary>One monster on the player's face.</summary>
 public sealed record MonsterState(
     int Id, int TemplateId, float X, float Z, float Yaw,
-    int Hp, int MaxHp, int State, bool Stunned, bool Poisoned, float RespawnIn);
+    int Hp, int MaxHp, int State, bool Stunned, bool Poisoned, float RespawnIn,
+    string? Target = null);   // the name of the player it's after (the target frame shows it)
 
 /// <summary>Another player near this one (P3): enough to draw them, name them and show their
 /// health. <see cref="Class"/> is Lib's class id (<c>CharacterClass</c>).</summary>

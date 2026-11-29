@@ -31,7 +31,7 @@ public static class WorldMessages
             c.ActiveEffects.Select(e => e.DefinitionId).ToList(),
             player.DiscoveredWaypoints.Order().ToList());
 
-        var monsters = sim.MonstersOnFace(player.Face).Select(Monster).ToList();
+        var monsters = sim.MonstersOnFace(player.Face).Select(m => Monster(m, sim)).ToList();
         var others = sim.PlayersWithin(player.Position, PlayerInterestRadius)
             .Where(o => o != player).OrderBy(o => o.Id)
             .Select(Other).ToList();
@@ -45,10 +45,11 @@ public static class WorldMessages
         p.Character.CurrentHealth, p.Character.MaxHealth, p.IsDead, p.Target?.Id,
         p.AutoAttacking && p.Target is { IsAlive: true });
 
-    public static MonsterState Monster(SimMonster m) => new(
+    public static MonsterState Monster(SimMonster m, WorldSim? sim = null) => new(
         m.Id, m.Data.Id, m.Position.X, m.Position.Y, m.Yaw,
         m.Data.CurrentHealth, m.Data.MaxHealth, (int)m.State, m.IsStunned, m.IsPoisoned,
-        m.IsRespawning ? m.RespawnTimeRemaining : 0f);
+        m.IsRespawning ? m.RespawnTimeRemaining : 0f,
+        m.TargetId is int t ? sim?.GetPlayer(t)?.Character.Name : null);
 
     /// <summary>The wire form of a sim event, or null for events the client doesn't need.</summary>
     public static NetEvent? Event(SimEvent e) => e switch

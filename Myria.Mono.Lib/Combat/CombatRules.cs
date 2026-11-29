@@ -83,10 +83,9 @@ public static class CombatRules
     /// <see cref="SkillEffectEntry.ApplyTo"/>).</summary>
     public static IEnumerable<(SkillEffectEntry Entry, ActiveEffect Effect)> CreateEffects(Character caster, Skill skill)
     {
-        int effectStat = CombatSystem.SkillEffectStat(caster, skill);
         foreach (var entry in skill.Effects)
         {
-            var effect = EffectFactory.CreateEffect(entry.EffectId, skill.Id, skill.ScalingFactor, effectStat);
+            var effect = EffectFactory.CreateEffect(entry.EffectId, skill);
             if (effect == null) continue;
             effect.SourceCharacterName = caster.Name;
             yield return (entry, effect);
