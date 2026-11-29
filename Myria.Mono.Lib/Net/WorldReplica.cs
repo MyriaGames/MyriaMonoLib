@@ -263,9 +263,7 @@ public sealed class WorldReplica
                 return new SkillCastEvent(pid, skill);
             case NetEventKind.MonsterKilled when monster != null:
                 return new RemoteKillEvent(pid, monster,
-                    new KillSummary(e.Amount, e.Items ?? [], e.Quests ?? [], e.Dropped, e.Text));
-            case NetEventKind.PartyLoot:
-                return new PartyLootEvent(pid, e.Text ?? "", e.Items ?? [], e.Dropped);
+                    new KillSummary(e.Amount, e.Items ?? [], e.Quests ?? [], e.Text));
             case NetEventKind.PlayerHit when monster != null: return new PlayerHitEvent(pid, monster, (int)e.Amount);
             case NetEventKind.PlayerDied:
                 Player.IsDead = true;

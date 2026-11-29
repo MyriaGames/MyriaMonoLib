@@ -95,6 +95,18 @@ public sealed class SimMonster
         _threat[playerId] = _threat.GetValueOrDefault(playerId) + amount;
     }
 
+    private readonly Dictionary<int, int> _damage = new();
+
+    /// <summary>Damage dealt per player id since it last reset (respawn, leash). The party (or
+    /// player) with the most owns the loot of the kill; see <see cref="Simulation.WorldSim"/>.</summary>
+    public IReadOnlyDictionary<int, int> DamageBy => _damage;
+
+    /// <summary>Records damage <paramref name="playerId"/> dealt.</summary>
+    public void AddDamage(int playerId, int amount)
+    {
+        if (amount > 0) _damage[playerId] = _damage.GetValueOrDefault(playerId) + amount;
+    }
+
     /// <summary>Forgets a player (left the world, or respawned): no aggro, and no longer chased.</summary>
     public void Forget(int playerId)
     {
@@ -119,6 +131,7 @@ public sealed class SimMonster
         if (State == MonsterAiState.Aggroed) State = MonsterAiState.Idle;
         TargetId = null;
         _threat.Clear();
+        _damage.Clear();
     }
 
     /// <summary>
@@ -149,6 +162,7 @@ public sealed class SimMonster
             EffectSourceId  = null;
             EffectTickTimer = 0f;
             _threat.Clear();
+            _damage.Clear();
             return true;
         }
 

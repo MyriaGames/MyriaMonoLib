@@ -208,7 +208,8 @@ public sealed record WorldSnapshot(long Tick, float TimeOfDay, int LastInputSeq,
                                    List<OtherPlayerState> Players, PartyState? Party = null,
                                    List<GroundDropState>? Drops = null);
 
-/// <summary>Some of the player's own loot lying on the ground (P4: it didn't fit the bags).</summary>
+/// <summary>A monster's loot on the ground that the player may pick up (MP5: the party, or player,
+/// with the most damage owns it; with a loot master only they see it).</summary>
 public sealed record GroundDropState(int Id, float X, float Z);
 
 /// <summary>Kinds of <see cref="NetEvent"/>; mirror the sim's events.</summary>
@@ -217,7 +218,6 @@ public enum NetEventKind
     MonsterDamaged, Missed, Dodged, EffectApplied, ManaRestored, AreaHit, Healed, SkillCast,
     MonsterKilled, PlayerHit, PlayerDied, MoveDenied, FaceChanged,
     WaypointDiscovered, Travelled,
-    PartyLoot,   // Text: whose roll, Items, Dropped (the loot master's view)
 }
 
 /// <summary>
@@ -225,8 +225,9 @@ public enum NetEventKind
 /// <see cref="Kind"/>: <see cref="MonsterId"/> for monster events, <see cref="Amount"/> for damage,
 /// heals, mana, XP (kills) or the area total, <see cref="Count"/> for area hits and the room or face
 /// ids, <see cref="Code"/> for the damage source, effect type or skill id, <see cref="Text"/> for an
-/// effect's name. Kills carry what was looted and completed in <see cref="Items"/>/<see cref="Quests"/>,
-/// and in <see cref="Text"/> the loot master who got the loot instead, if any.
+/// effect's name. Kills carry what dropped for the player and what completed in
+/// <see cref="Items"/>/<see cref="Quests"/>, and in <see cref="Text"/> the party's loot master when
+/// the drop is theirs to pick up.
 /// </summary>
 public sealed record NetEvent(
     NetEventKind Kind,

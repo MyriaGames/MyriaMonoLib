@@ -40,13 +40,12 @@ public sealed record HealedEvent(int PlayerId, int Amount) : SimEvent(PlayerId);
 
 public sealed record SkillCastEvent(int PlayerId, Skill Skill) : SimEvent(PlayerId);
 
-/// <summary>The player killed a monster and was paid <see cref="Reward"/> (items that didn't fit
-/// are in <see cref="KillReward.Dropped"/>, at the monster's position).</summary>
-public sealed record MonsterKilledEvent(int PlayerId, SimMonster Monster, KillReward Reward) : SimEvent(PlayerId);
-
-/// <summary>The player is its party's loot master and received <see cref="From"/>'s loot roll of a
-/// kill (<see cref="Dropped"/>: items that didn't fit and lie on the ground, the master's).</summary>
-public sealed record PartyLootEvent(int PlayerId, string From, IReadOnlyList<Net.LootLine> Loot, int Dropped) : SimEvent(PlayerId);
+/// <summary>The player was credited for a monster's kill and paid <see cref="Reward"/>.
+/// <see cref="Loot"/>: what dropped on the ground that the player may pick up (empty when it's
+/// someone else's); <see cref="LootMaster"/>: set instead when it's the player's party's and the
+/// loot master's to pick up.</summary>
+public sealed record MonsterKilledEvent(int PlayerId, SimMonster Monster, KillReward Reward,
+                                        IReadOnlyList<Net.LootLine> Loot, string? LootMaster = null) : SimEvent(PlayerId);
 
 /// <summary>A monster hit the player for <see cref="Damage"/> (after defence).</summary>
 public sealed record PlayerHitEvent(int PlayerId, SimMonster Monster, int Damage) : SimEvent(PlayerId);
@@ -67,14 +66,14 @@ public sealed record WaypointDiscoveredEvent(int PlayerId, Waypoint Waypoint) : 
 public sealed record TravelledEvent(int PlayerId, Waypoint Waypoint) : SimEvent(PlayerId);
 
 /// <summary>What a kill paid, for presenting it: the same shape offline (from a
-/// <see cref="KillReward"/>) and online (from the realm's event).</summary>
-/// <see cref="LootRecipient"/>: who got the loot instead (the party's loot master), or null.
-public sealed record KillSummary(long Xp, IReadOnlyList<Net.LootLine> Loot, IReadOnlyList<string> QuestNames, int DroppedCount,
-                                 string? LootRecipient = null)
+/// <see cref="MonsterKilledEvent"/>) and online (from the realm's event). <see cref="Loot"/>: what
+/// dropped for the player to pick up; <see cref="LootMaster"/>: the party's loot master, when it
+/// dropped for them instead.</summary>
+public sealed record KillSummary(long Xp, IReadOnlyList<Net.LootLine> Loot, IReadOnlyList<string> QuestNames,
+                                 string? LootMaster = null)
 {
-    public static KillSummary From(KillReward r) => new(r.Xp, Lines(r.Looted),
-        r.QuestsCompleted.Select(q => q.Name).ToList(),
-        r.Dropped.Count, r.LootRecipient);
+    public static KillSummary From(MonsterKilledEvent e) => new(e.Reward.Xp, e.Loot,
+        e.Reward.QuestsCompleted.Select(q => q.Name).ToList(), e.LootMaster);
 
     /// <summary>Items as loot lines: one per name, counts added up.</summary>
     public static List<Net.LootLine> Lines(IEnumerable<Myria.Lib.Core.Entities.Items.Item> items)

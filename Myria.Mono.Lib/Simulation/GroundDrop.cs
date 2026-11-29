@@ -5,28 +5,40 @@ using Myria.Mono.Lib.Net;
 namespace Myria.Mono.Lib.Simulation;
 
 /// <summary>
-/// Loot that didn't fit a full inventory, lying where the monster died. It belongs to the player
-/// whose roll it was (everyone rolls their own loot, P3), so only they see it and pick it up.
-/// Kept by the <see cref="WorldSim"/>, the realm's online, so it can't be faked or duplicated.
+/// A killed monster's loot, lying where it died (one roll per monster). It belongs to the party,
+/// or the player, that dealt the monster the most damage: <see cref="Owners"/> are the members in
+/// the world at the kill. While the party exists, its current loot master (if any) is the only one
+/// who may pick it up; others never can, nor see it. Kept by the <see cref="WorldSim"/>, the
+/// realm's online, so it can't be faked or duplicated. It vanishes after
+/// <see cref="WorldSim.DropLifetime"/> seconds.
 /// </summary>
 public sealed class GroundDrop
 {
     public int        Id       { get; }
-    public int        OwnerId  { get; }
     public Vector2    Position { get; }
     public List<Item> Items    { get; }
+    /// <summary>The party that owns it, or null when a player without a party does.</summary>
+    public int?       PartyId  { get; }
+    /// <summary>Who may pick it up (the winning party's members at the kill, or the one player).</summary>
+    public IReadOnlySet<int> Owners => _owners;
+    /// <summary>Seconds until it vanishes.</summary>
+    public float      ExpiresIn { get; internal set; }
 
-    internal GroundDrop(int id, int ownerId, Vector2 position, List<Item> items)
+    private readonly HashSet<int> _owners;
+
+    internal GroundDrop(int id, Vector2 position, List<Item> items, int? partyId, IEnumerable<int> owners, float lifetime)
     {
-        Id       = id;
-        OwnerId  = ownerId;
-        Position = position;
-        Items    = items;
+        Id        = id;
+        Position  = position;
+        Items     = items;
+        PartyId   = partyId;
+        _owners   = owners.ToHashSet();
+        ExpiresIn = lifetime;
     }
 }
 
-/// <summary>What <see cref="WorldSim.PickUpLoot"/> did. <see cref="Nearby"/>: some of the player's
-/// loot lay within reach; <see cref="Full"/>: some of it didn't fit and stays on the ground.</summary>
+/// <summary>What <see cref="WorldSim.PickUpLoot"/> did. <see cref="Nearby"/>: loot the player may
+/// pick up lay within reach; <see cref="Full"/>: some of it didn't fit and stays on the ground.</summary>
 public sealed record PickupResult(bool Nearby, List<LootLine> PickedUp, bool Full)
 {
     public static readonly PickupResult Nothing = new(false, [], false);

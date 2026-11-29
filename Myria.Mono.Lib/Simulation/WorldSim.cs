@@ -93,13 +93,13 @@ public sealed class WorldSim
         return p;
     }
 
-    /// <summary>Takes a player out of the world; monsters forget them, and their loot on the
-    /// ground is gone.</summary>
+    /// <summary>Takes a player out of the world; monsters forget them, and loot nobody left in
+    /// the world may pick up is gone.</summary>
     public void RemovePlayer(int id)
     {
         if (!_players.Remove(id)) return;
         ForgetPlayer(id);
-        _drops.RemoveAll(d => d.OwnerId == id);
+        _drops.RemoveAll(d => !_players.Values.Any(p => CanLoot(p, d)));
     }
 
     private void ForgetPlayer(int id)
@@ -151,24 +151,15 @@ public sealed class WorldSim
         if (p.MoveDirection != Vector2.Zero) p.AutoAttacking = false;
     }
 
-    /// <summary>Puts the player in a party (or none). The host keeps the parties; the sim uses them
-    /// for kill credit and group skills (P4).</summary>
-    /// <summary>
-    /// Who gets <paramref name="p"/>'s loot roll: its party's loot master when there is one and it
-    /// fought this monster too (credited and alive), else <paramref name="p"/> itself. A loot master
-    /// who isn't there doesn't take the others' loot.
-    /// </summary>
-    private static SimPlayer LootTarget(SimPlayer p, List<SimPlayer> credited)
-        => p.PartyId != null && p.LootMasterId is int master && master != p.Id
-           && credited.FirstOrDefault(c => c.Id == master && !c.IsDead && c.PartyId == p.PartyId) is { } m
-            ? m : p;
-
-    /// <summary>Sets <paramref name="id"/>'s loot master (P4/MP5; the host decides; null: own rolls).</summary>
+    /// <summary>Sets <paramref name="id"/>'s loot master (MP5; the host decides; null: every member
+    /// may pick up the party's loot). The loot master alone picks up the party's drops.</summary>
     public void SetLootMaster(int id, int? lootMaster)
     {
         if (_players.TryGetValue(id, out var p)) p.LootMasterId = lootMaster;
     }
 
+    /// <summary>Puts the player in a party (or none). The host keeps the parties; the sim uses them
+    /// for kill credit, loot and group skills (P4).</summary>
     public void SetParty(int id, int? partyId)
     {
         if (!_players.TryGetValue(id, out var p)) return;
@@ -322,19 +313,35 @@ public sealed class WorldSim
 
     /// <summary>How close (world units) a player must stand to pick up loot.</summary>
     public const float PickupRange = 3f;
-    /// <summary>Drops kept per player; the oldest goes first, so a full bag can't pile up forever.</summary>
-    public const int MaxDropsPerPlayer = 20;
+    /// <summary>Drops a player may pick up at most; past that the oldest goes first.</summary>
+    public const int MaxDropsPerPlayer = 30;
+    /// <summary>Seconds a drop lies on the ground before it vanishes.</summary>
+    public const float DropLifetime = 300f;
 
-    /// <summary>The loot <paramref name="id"/> has lying on the ground.</summary>
-    public IReadOnlyList<GroundDrop> DropsOf(int id) => _drops.Where(d => d.OwnerId == id).ToList();
+    /// <summary>The loot on the ground <paramref name="id"/> may pick up (and so sees).</summary>
+    public IReadOnlyList<GroundDrop> DropsOf(int id)
+        => _players.TryGetValue(id, out var p) ? _drops.Where(d => CanLoot(p, d)).ToList() : [];
 
-    /// <summary>Whether some of the player's loot lies within <see cref="PickupRange"/>.</summary>
+    /// <summary>
+    /// Whether <paramref name="p"/> may pick up <paramref name="d"/>. A player's drop: only them. A
+    /// party's: while the party exists, its members from the kill, or only its loot master when it
+    /// has one; once it's gone, any of the members from the kill. Nobody outside ever.
+    /// </summary>
+    private bool CanLoot(SimPlayer p, GroundDrop d)
+    {
+        if (d.PartyId is not int party || !_players.Values.Any(o => o.PartyId == party))
+            return d.Owners.Contains(p.Id);
+        if (p.PartyId != party) return false;
+        return p.LootMasterId is int master ? master == p.Id : d.Owners.Contains(p.Id);
+    }
+
+    /// <summary>Whether loot the player may pick up lies within <see cref="PickupRange"/>.</summary>
     public bool IsNearLoot(int id)
         => _players.TryGetValue(id, out var p) && !p.IsDead && _drops.Any(d => InReach(p, d));
 
     /// <summary>
-    /// Picks up the player's loot within reach, as much as fits (all-or-nothing per item, as with
-    /// kills). What doesn't fit stays on the ground. A dead player picks up nothing.
+    /// Picks up the loot within reach the player may take, as much as fits (all-or-nothing per
+    /// item). What doesn't fit stays on the ground. A dead player picks up nothing.
     /// </summary>
     public PickupResult PickUpLoot(int id)
     {
@@ -365,16 +372,25 @@ public sealed class WorldSim
         return new PickupResult(true, lines, full);
     }
 
-    private static bool InReach(SimPlayer p, GroundDrop d)
-        => d.OwnerId == p.Id && Vector2.Distance(p.Position, d.Position) <= PickupRange;
+    private bool InReach(SimPlayer p, GroundDrop d)
+        => Vector2.Distance(p.Position, d.Position) <= PickupRange && CanLoot(p, d);
 
-    private void Drop(SimPlayer owner, Vector2 at, IReadOnlyList<Item> items)
+    private GroundDrop Drop(Vector2 at, List<Item> items, int? partyId, IReadOnlyCollection<int> owners)
     {
-        // Own copies: a monster's fixed loot table hands out the same Item objects every kill.
-        var copies = items.Select(i => { var c = i.CloneOne(); c.StackSize = i.StackSize; return c; }).ToList();
-        _drops.Add(new GroundDrop(++_nextDropId, owner.Id, at, copies));
-        var mine = _drops.Where(d => d.OwnerId == owner.Id).ToList();
-        if (mine.Count > MaxDropsPerPlayer) _drops.Remove(mine[0]);
+        var drop = new GroundDrop(++_nextDropId, at, items, partyId, owners, DropLifetime);
+        _drops.Add(drop);
+        foreach (int owner in owners)
+        {
+            var theirs = _drops.Where(d => d.Owners.Contains(owner)).ToList();
+            if (theirs.Count > MaxDropsPerPlayer) _drops.Remove(theirs[0]);
+        }
+        return drop;
+    }
+
+    private void AgeDrops(float dt)
+    {
+        foreach (var d in _drops) d.ExpiresIn -= dt;
+        _drops.RemoveAll(d => d.ExpiresIn <= 0f);
     }
 
     // ── Tick ──────────────────────────────────────────────────────────────────
@@ -400,6 +416,7 @@ public sealed class WorldSim
             TickPlayerEffects(p, dt);
             RegenMana(p, dt);
         }
+        AgeDrops(dt);
     }
 
     /// <summary>Returns and clears everything that happened since the last call.</summary>
@@ -482,6 +499,7 @@ public sealed class WorldSim
         if (dmg <= 0) { _events.Add(new MissedEvent(p.Id, target)); return; }
 
         target.Data.TakeDamage(dmg);
+        target.AddDamage(p.Id, dmg);
         _events.Add(new MonsterDamagedEvent(p.Id, target, dmg, DamageSource.AutoAttack, crit));
         if (!target.IsAlive)
         {
@@ -600,6 +618,7 @@ public sealed class WorldSim
         m.AddThreat(p.Id, CombatRules.SkillThreat(skill));
         int dmg = CombatRules.SkillDamage(p.Character, skill, m.Data);
         m.Data.TakeDamage(dmg);
+        m.AddDamage(p.Id, dmg);
         _events.Add(new MonsterDamagedEvent(p.Id, m, dmg, source));
         return dmg;
     }
@@ -625,37 +644,63 @@ public sealed class WorldSim
 
     /// <summary>
     /// Pays everyone who fought the monster (P3), Lib's group rule: each living one gets the full
-    /// XP and quest credit, and (unlike a Lib party, whose loot goes to one member to hand out)
-    /// their own loot roll, since strangers in the open world can't share. Dead ones get the quest
-    /// credit only, as in Lib. "Fought" means holding threat on it, standing on its face.
+    /// XP and quest credit; dead ones the quest credit only, as in Lib. "Fought" means holding
+    /// threat on it, standing on its face, or being in a party with such a player on that face.
+    /// The loot is rolled once and dropped where it died, owned by whoever dealt the most damage
+    /// (<see cref="LootOwners"/>); everyone credited learns what dropped for them.
     /// </summary>
     private void Kill(SimPlayer killer, SimMonster m)
     {
         int? roomId = m.SpawnFace >= 0 ? _mesh.Faces[m.SpawnFace].RoomId : null;
-        var credited = KillCredit(killer, m).ToList();
-        foreach (var p in credited)
+        var loot = KillRewards.RollLoot(m.Data);
+        GroundDrop? drop = null;
+        if (loot.Count > 0)
         {
-            if (p.IsDead)
-            {
-                _events.Add(new MonsterKilledEvent(p.Id, m, KillRewards.GrantQuestCredit(p.Character, m.Data, roomId)));
-                continue;
-            }
-            var to = LootTarget(p, credited);
-            var reward = KillRewards.Grant(p.Character, m.Data, roomId, to.Character);
-            if (reward.Dropped.Count > 0) Drop(to, m.Position, reward.Dropped);
-            if (to != p)
-            {
-                reward = reward with { LootRecipient = to.Character.Name };
-                if (reward.Looted.Count + reward.Dropped.Count > 0)
-                    _events.Add(new PartyLootEvent(to.Id, p.Character.Name, KillSummary.Lines(reward.Looted), reward.Dropped.Count));
-            }
-            _events.Add(new MonsterKilledEvent(p.Id, m, reward));
+            var (party, owners) = LootOwners(killer, m);
+            drop = Drop(m.Position, loot, party, owners);
+        }
+        var lines = KillSummary.Lines(loot);
+
+        foreach (var p in KillCredit(killer, m))
+        {
+            var reward = p.IsDead ? KillRewards.GrantQuestCredit(p.Character, m.Data, roomId)
+                                  : KillRewards.Grant(p.Character, m.Data, roomId);
+            IReadOnlyList<Net.LootLine> yours = [];
+            string? master = null;
+            if (drop != null && CanLoot(p, drop)) yours = lines;
+            else if (drop != null && drop.PartyId is int dp && p.PartyId == dp && p.LootMasterId is int lm
+                     && _players.TryGetValue(lm, out var lootMaster))
+                master = lootMaster.Character.Name;                       // the loot master's to pick up
+            _events.Add(new MonsterKilledEvent(p.Id, m, reward, yours, master));
         }
 
         // Everyone else fighting it loses it as a target too; otherwise they'd keep swinging at a
         // corpse until it respawns. (The killer's own state is handled by the caller, per attack type.)
         foreach (var other in _players.Values)
             if (other != killer && other.Target == m) { other.Target = null; other.AutoAttacking = false; }
+    }
+
+    /// <summary>
+    /// Who owns a kill's loot: the party (members' damage added up) or player without one that
+    /// dealt the most damage; a tie goes to the killer's side. A party's owners are its members in
+    /// the world now; damage by players who left the world doesn't count.
+    /// </summary>
+    private (int? Party, List<int> Owners) LootOwners(SimPlayer killer, SimMonster m)
+    {
+        static (bool, int) Side(SimPlayer p) => p.PartyId is int party ? (true, party) : (false, p.Id);
+        var totals = new Dictionary<(bool, int), long>();
+        foreach (var (id, dmg) in m.DamageBy)
+            if (_players.TryGetValue(id, out var p))
+                totals[Side(p)] = totals.GetValueOrDefault(Side(p)) + dmg;
+
+        var best = Side(killer);
+        long top = totals.GetValueOrDefault(best);
+        foreach (var (side, sum) in totals)
+            if (sum > top) (best, top) = (side, sum);
+
+        return best is (true, int partyId)
+            ? (partyId, _players.Values.Where(p => p.PartyId == partyId).Select(p => p.Id).ToList())
+            : (null, [best.Item2]);
     }
 
     /// <summary>The killer first, then everyone else with threat on <paramref name="m"/> who is
@@ -699,6 +744,7 @@ public sealed class WorldSim
         var source = m.EffectSourceId is int sid ? _players.GetValueOrDefault(sid) : null;
         if (source == null) return;
         if (m.IsAlive) m.AddThreat(source.Id, CombatRules.PoisonTickThreat);
+        m.AddDamage(source.Id, lost);
         _events.Add(new MonsterDamagedEvent(source.Id, m, lost, DamageSource.Poison));
         if (!m.IsAlive)
         {
