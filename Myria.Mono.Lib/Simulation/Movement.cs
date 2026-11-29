@@ -17,8 +17,11 @@ public readonly record struct MoveStep(bool Moved, Vector2 Position, int Face, f
 /// </summary>
 public static class Movement
 {
+    /// <param name="canEnterFace">A face-level gate besides the rooms' rules (guild interiors' locked
+    /// rooms); null: every face is open.</param>
     public static MoveStep Step(NavMesh mesh, Func<int, Room?> roomById, Func<Character, Room, bool> canEnter,
-                                Character character, Vector2 position, int face, Vector2 direction, float dt)
+                                Character character, Vector2 position, int face, Vector2 direction, float dt,
+                                Func<int, bool>? canEnterFace = null)
     {
         var candidate = position + direction * SimPlayer.MoveSpeed * dt;
         int next = mesh.FindFaceIndex(candidate);
@@ -26,6 +29,7 @@ public static class Movement
 
         if (next != face)
         {
+            if (canEnterFace != null && !canEnterFace(next)) return new MoveStep(false, position, face, 0f, null);
             var room = mesh.Faces[next].RoomId is int roomId ? roomById(roomId) : null;
             if (room != null && !canEnter(character, room))
                 return new MoveStep(false, position, face, 0f, room);

@@ -70,6 +70,10 @@ public sealed class WorldSim
     private readonly IReadOnlyList<Waypoint> _waypoints;
 
     public NavMesh Mesh => _mesh;
+
+    /// <summary>A face-level gate the host sets (guild interiors: unbuilt and rank-locked rooms):
+    /// (player id, face) → may walk onto it. Null: no such gate.</summary>
+    public Func<int, int, bool>? CanEnterFace { get; set; }
     public IReadOnlyList<Waypoint> WorldWaypoints => _waypoints;
 
     // ── Players ───────────────────────────────────────────────────────────────
@@ -471,7 +475,8 @@ public sealed class WorldSim
 
     private void Move(SimPlayer p, Vector2 dir, float dt)
     {
-        var step = Movement.Step(_mesh, _roomById, _canEnter, p.Character, p.Position, p.Face, dir, dt);
+        var step = Movement.Step(_mesh, _roomById, _canEnter, p.Character, p.Position, p.Face, dir, dt,
+                                 CanEnterFace is { } gate ? f => gate(p.Id, f) : null);
         if (!step.Moved)
         {
             if (step.Denied != null) _events.Add(new MoveDeniedEvent(p.Id, step.Denied));

@@ -108,7 +108,8 @@ public sealed class WorldReplica
 
         if (predicting)
         {
-            var step = Movement.Step(_mesh, _roomById, _canEnter, Player.Character, Player.Position, Player.Face, _dir, dt);
+            var step = Movement.Step(_mesh, _roomById, _canEnter, Player.Character, Player.Position, Player.Face, _dir, dt,
+                                     _lockedFaces.Count > 0 ? f => !_lockedFaces.Contains(f) : null);
             if (step.Moved) { MoveTo(step.Position); Player.Yaw = step.Yaw; }
             else if (step.Denied != null) _events.Add(new MoveDeniedEvent(Player.Id, step.Denied));
         }
@@ -158,6 +159,13 @@ public sealed class WorldReplica
     /// <summary>The loot on the ground the player may pick up, as of the last snapshot.</summary>
     public IReadOnlyList<GroundDropState> Drops { get; private set; } = [];
 
+    /// <summary>Faces the realm won't let this player onto (locked guild rooms), so prediction
+    /// stops at their doors too.</summary>
+    private readonly HashSet<int> _lockedFaces = new();
+
+    /// <summary>Guild doors in sight as of the last snapshot (MP7 slice 3).</summary>
+    public IReadOnlyList<GuildDoorState> GuildDoors { get; private set; } = [];
+
     /// <summary>Shop stalls in sight as of the last snapshot (MP6).</summary>
     public IReadOnlyList<ShopSpotState> Shops { get; private set; } = [];
 
@@ -168,6 +176,9 @@ public sealed class WorldReplica
         Party = s.Party;
         Drops = s.Drops ?? [];
         Shops = s.Shops ?? [];
+        GuildDoors = s.GuildDoors ?? [];
+        _lockedFaces.Clear();
+        if (s.LockedFaces is { } locked) _lockedFaces.UnionWith(locked);
 
         var self = s.Self;
         var c = Player.Character;

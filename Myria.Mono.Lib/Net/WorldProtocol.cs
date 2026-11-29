@@ -82,6 +82,13 @@ public static class WorldHubNames
     public const string ApproveGuildApplication = nameof(ApproveGuildApplication); // application id
     public const string RejectGuildApplication  = nameof(RejectGuildApplication);  // application id
     public const string SetGuildApplications = nameof(SetGuildApplications);  // true: open, false: invite only
+    public const string BuyGuildHouse        = nameof(BuyGuildHouse);        // here (a city), from the treasury
+    public const string FoundGuildBase       = nameof(FoundGuildBase);       // here (the wilds)
+    public const string BuildGuildRoom       = nameof(BuildGuildRoom);       // GuildRoomType
+    public const string SetGuildRoomRank     = nameof(SetGuildRoomRank);     // GuildRoomType, GuildRank
+    public const string DonateToGuild        = nameof(DonateToGuild);        // bronze
+    public const string EnterGuildHall       = nameof(EnterGuildHall);       // through the own guild's door nearby
+    public const string LeaveGuildHall       = nameof(LeaveGuildHall);       // through the hall's door
 
     // Realm → client
     public const string Snapshot  = nameof(Snapshot);
@@ -181,6 +188,11 @@ public static class ChatCodes
     public const string GuildApplication  = "guild_application";  // {0}: applicant (to the guild's officers)
     public const string GuildApplicationRejected = "guild_application_rejected"; // {0}: guild name
     public const string GuildApplications = "guild_applications"; // {0}: "open" or "closed"
+    public const string GuildHallAcquired = "guild_hall_acquired"; // {0}: "House" or "Base"
+    public const string GuildRoomBuilt    = "guild_room_built";   // {0}: GuildRoomType
+    public const string GuildRoomRank     = "guild_room_rank";    // {0}: GuildRoomType, {1}: GuildRank
+    public const string GuildDonated      = "guild_donated";      // {0}: name, {1}: bronze
+    public const string GuildHallLeft     = "guild_hall_left";    // you were taken out (no longer allowed)
 }
 
 /// <summary>Why a guild request was refused (MP7); the client words them.</summary>
@@ -212,6 +224,19 @@ public static class GuildReasons
     public const string AlreadyApplied     = "already_applied";
     public const string NoApplication      = "no_application";
     public const string MessageTooLong     = "message_too_long";
+    public const string HasProperty        = "has_property";
+    public const string NoProperty         = "no_property";
+    public const string NotACity           = "not_a_city";
+    public const string NotTheWilds        = "not_the_wilds";
+    public const string DoorTooClose       = "door_too_close";
+    public const string NoFreePlot         = "no_free_plot";
+    public const string NotEnoughInTreasury = "not_enough_in_treasury";
+    public const string RoomBuilt          = "room_built";
+    public const string RoomNotBuilt       = "room_not_built";
+    public const string MissingMaterials   = "missing_materials";
+    public const string InvalidRank        = "invalid_rank";
+    public const string NotEnoughMoney     = "not_enough_money";
+    public const string NotAtDoor          = "not_at_door";
 }
 
 /// <summary>Guild ranks (MP7), the classic realm's: officers invite and kick, the leader runs it.
@@ -219,13 +244,30 @@ public static class GuildReasons
 /// on its NPC purchases goes to the treasury.</summary>
 public enum GuildRank { Rookie = 0, Member = 1, Elite = 2, Ward = 3, Officer = 4, Leader = 5 }
 
+/// <summary>The rooms of a guild house or base (MP7 slice 3), in the plot's face order
+/// (Navigation.GuildPlots). The gathering place (entrance hall) always exists.</summary>
+public enum GuildRoomType { GatheringPlace = 0, Deposit = 1, Treasury = 2, OfficersHall = 3, LeaderOffice = 4 }
+
+/// <summary>A guild house (in a city, bought) or base (in the wilds, built from materials).</summary>
+public enum GuildPropertyType { House = 0, Base = 1 }
+
+/// <summary>One room of the guild's house or base: built yet, and the lowest rank that may enter.</summary>
+public sealed record GuildRoomState(GuildRoomType Room, bool Built, GuildRank MinRank);
+
+/// <summary>The guild's house or base (MP7 slice 3): what it is, where its door stands, its rooms.</summary>
+public sealed record GuildHallState(GuildPropertyType Type, float DoorX, float DoorZ, string? Place, List<GuildRoomState> Rooms);
+
+/// <summary>A guild's door in the world (everyone sees them; only its members go in).</summary>
+public sealed record GuildDoorState(string Tag, string GuildName, GuildPropertyType Type, float X, float Z);
+
 /// <summary>One member of the player's guild, as the guild window lists them.</summary>
 public sealed record GuildMemberState(string Name, GuildRank Rank, int Level, string Class, bool Online);
 
 /// <summary>The player's guild (MP7): its name, tag, the player's rank and the roster; the treasury,
 /// whether it takes applications, and (for officers and the leader) the applications waiting.</summary>
 public sealed record GuildState(string Name, string Tag, GuildRank MyRank, List<GuildMemberState> Members,
-                                long Treasury = 0, bool ApplicationsOpen = true, List<GuildApplicationState>? Applications = null);
+                                long Treasury = 0, bool ApplicationsOpen = true, List<GuildApplicationState>? Applications = null,
+                                GuildHallState? Hall = null);
 
 /// <summary>A guild invite waiting for the player's answer; <see cref="AsRookie"/>: to join as a rookie.</summary>
 public sealed record GuildInviteState(int Id, string GuildName, string Tag, string Inviter, bool AsRookie = false);
@@ -334,7 +376,8 @@ public sealed record OtherPlayerState(
 public sealed record WorldSnapshot(long Tick, float TimeOfDay, int LastInputSeq,
                                    PlayerState Self, List<MonsterState> Monsters,
                                    List<OtherPlayerState> Players, PartyState? Party = null,
-                                   List<GroundDropState>? Drops = null, List<ShopSpotState>? Shops = null);
+                                   List<GroundDropState>? Drops = null, List<ShopSpotState>? Shops = null,
+                                   List<int>? LockedFaces = null, List<GuildDoorState>? GuildDoors = null);
 
 /// <summary>A monster's loot on the ground that the player may pick up (MP5: the party, or player,
 /// with the most damage owns it; with a loot master only they see it).</summary>
