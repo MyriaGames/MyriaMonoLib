@@ -52,6 +52,8 @@ public sealed class CharacterActions(Character player, Func<int?> currentRoomId,
     public GatherActionResult Gather(int roomId)
     {
         if (currentRoomId() != roomId) return new GatherActionResult(false, "wrong_room", null, 0, 0, null);
+        // Not while dead or fighting (the classic realm's V02-018 rule, as for gear).
+        if (GearLocked() is { } locked) return new GatherActionResult(false, locked, null, 0, 0, null);
         var room = RoomService.GetRoomById(roomId);
         if (room == null) return new GatherActionResult(false, "no_spots", null, 0, 0, null);
 
