@@ -44,6 +44,7 @@ public static class WorldHubNames
     public const string LeaveParty          = nameof(LeaveParty);
     public const string KickFromParty       = nameof(KickFromParty);
     public const string TransferPartyLeader = nameof(TransferPartyLeader);
+    public const string SetLootMaster       = nameof(SetLootMaster);   // character name, or null: own rolls
 
     // Trading (MP5)
     public const string ProposeTrade    = nameof(ProposeTrade);     // character name
@@ -108,6 +109,8 @@ public static class ChatCodes
     public const string YouWereKicked   = "you_were_kicked";
     public const string NewLeader       = "new_leader";         // {0}: name
     public const string Disbanded       = "disbanded";
+    public const string LootMasterSet   = "loot_master_set";    // {0}: name
+    public const string LootMasterOff   = "loot_master_off";    // everyone rolls their own again
 
     // Trading (MP5)
     public const string TradeInviteSent = "trade_invite_sent";  // {0}: name
@@ -135,7 +138,7 @@ public sealed record TradeState(string Partner, List<TradeLineState> Mine, List<
                                 long MyGold, long TheirGold, bool ImReady, bool TheyAreReady);
 
 /// <summary>The player's party (P4): its leader's name and every member, the player included.</summary>
-public sealed record PartyState(string Leader, List<PartyMemberState> Members);
+public sealed record PartyState(string Leader, List<PartyMemberState> Members, string? LootMaster = null);
 
 /// <summary>Answer to EnterWorld. On success the character as the realm has it (Lib save JSON),
 /// where it stands, and the world's time of day.</summary>
@@ -214,6 +217,7 @@ public enum NetEventKind
     MonsterDamaged, Missed, Dodged, EffectApplied, ManaRestored, AreaHit, Healed, SkillCast,
     MonsterKilled, PlayerHit, PlayerDied, MoveDenied, FaceChanged,
     WaypointDiscovered, Travelled,
+    PartyLoot,   // Text: whose roll, Items, Dropped (the loot master's view)
 }
 
 /// <summary>
@@ -221,7 +225,8 @@ public enum NetEventKind
 /// <see cref="Kind"/>: <see cref="MonsterId"/> for monster events, <see cref="Amount"/> for damage,
 /// heals, mana, XP (kills) or the area total, <see cref="Count"/> for area hits and the room or face
 /// ids, <see cref="Code"/> for the damage source, effect type or skill id, <see cref="Text"/> for an
-/// effect's name. Kills carry what was looted and completed in <see cref="Items"/>/<see cref="Quests"/>.
+/// effect's name. Kills carry what was looted and completed in <see cref="Items"/>/<see cref="Quests"/>,
+/// and in <see cref="Text"/> the loot master who got the loot instead, if any.
 /// </summary>
 public sealed record NetEvent(
     NetEventKind Kind,

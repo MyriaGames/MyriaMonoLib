@@ -44,6 +44,10 @@ public sealed record SkillCastEvent(int PlayerId, Skill Skill) : SimEvent(Player
 /// are in <see cref="KillReward.Dropped"/>, at the monster's position).</summary>
 public sealed record MonsterKilledEvent(int PlayerId, SimMonster Monster, KillReward Reward) : SimEvent(PlayerId);
 
+/// <summary>The player is its party's loot master and received <see cref="From"/>'s loot roll of a
+/// kill (<see cref="Dropped"/>: items that didn't fit and lie on the ground, the master's).</summary>
+public sealed record PartyLootEvent(int PlayerId, string From, IReadOnlyList<Net.LootLine> Loot, int Dropped) : SimEvent(PlayerId);
+
 /// <summary>A monster hit the player for <see cref="Damage"/> (after defence).</summary>
 public sealed record PlayerHitEvent(int PlayerId, SimMonster Monster, int Damage) : SimEvent(PlayerId);
 
@@ -64,12 +68,17 @@ public sealed record TravelledEvent(int PlayerId, Waypoint Waypoint) : SimEvent(
 
 /// <summary>What a kill paid, for presenting it: the same shape offline (from a
 /// <see cref="KillReward"/>) and online (from the realm's event).</summary>
-public sealed record KillSummary(long Xp, IReadOnlyList<Net.LootLine> Loot, IReadOnlyList<string> QuestNames, int DroppedCount)
+/// <see cref="LootRecipient"/>: who got the loot instead (the party's loot master), or null.
+public sealed record KillSummary(long Xp, IReadOnlyList<Net.LootLine> Loot, IReadOnlyList<string> QuestNames, int DroppedCount,
+                                 string? LootRecipient = null)
 {
-    public static KillSummary From(KillReward r) => new(r.Xp,
-        r.Looted.GroupBy(i => i.Name).Select(g => new Net.LootLine(g.Key, g.Sum(i => Math.Max(1, i.StackSize)))).ToList(),
+    public static KillSummary From(KillReward r) => new(r.Xp, Lines(r.Looted),
         r.QuestsCompleted.Select(q => q.Name).ToList(),
-        r.Dropped.Count);
+        r.Dropped.Count, r.LootRecipient);
+
+    /// <summary>Items as loot lines: one per name, counts added up.</summary>
+    public static List<Net.LootLine> Lines(IEnumerable<Myria.Lib.Core.Entities.Items.Item> items)
+        => items.GroupBy(i => i.Name).Select(g => new Net.LootLine(g.Key, g.Sum(i => Math.Max(1, i.StackSize)))).ToList();
 }
 
 /// <summary>Online only: the player killed a monster on the realm (the realm already paid it; the

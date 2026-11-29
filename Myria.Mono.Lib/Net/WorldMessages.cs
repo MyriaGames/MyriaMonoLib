@@ -64,7 +64,8 @@ public static class WorldMessages
         MonsterKilledEvent k  => new(NetEventKind.MonsterKilled, k.Monster.Id, k.Reward.Xp,
                                      Items: KillSummary.From(k.Reward).Loot.ToList(),
                                      Quests: k.Reward.QuestsCompleted.Select(q => q.Name).ToList(),
-                                     Dropped: k.Reward.Dropped.Count),
+                                     Dropped: k.Reward.Dropped.Count, Text: k.Reward.LootRecipient),
+        PartyLootEvent pl     => new(NetEventKind.PartyLoot, Text: pl.From, Items: pl.Loot.ToList(), Dropped: pl.Dropped),
         PlayerHitEvent hit    => new(NetEventKind.PlayerHit, hit.Monster.Id, hit.Damage),
         PlayerDiedEvent       => new(NetEventKind.PlayerDied),
         MoveDeniedEvent md    => new(NetEventKind.MoveDenied, Count: md.Room.Id),
@@ -76,7 +77,7 @@ public static class WorldMessages
 
     /// <summary>True for events after which the character itself changed in ways a snapshot doesn't
     /// carry (XP, level, inventory, quests), so the realm sends the character again.</summary>
-    public static bool ChangesCharacter(SimEvent e) => e is MonsterKilledEvent or PlayerDiedEvent;
+    public static bool ChangesCharacter(SimEvent e) => e is MonsterKilledEvent or PlayerDiedEvent or PartyLootEvent;
 
     /// <summary>True for events after which the realm should save soon (worth not losing on a crash).</summary>
     public static bool WorthSaving(SimEvent e) => e is WaypointDiscoveredEvent;

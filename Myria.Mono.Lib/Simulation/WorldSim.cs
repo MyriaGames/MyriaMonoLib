@@ -153,9 +153,27 @@ public sealed class WorldSim
 
     /// <summary>Puts the player in a party (or none). The host keeps the parties; the sim uses them
     /// for kill credit and group skills (P4).</summary>
+    /// <summary>
+    /// Who gets <paramref name="p"/>'s loot roll: its party's loot master when there is one and it
+    /// fought this monster too (credited and alive), else <paramref name="p"/> itself. A loot master
+    /// who isn't there doesn't take the others' loot.
+    /// </summary>
+    private static SimPlayer LootTarget(SimPlayer p, List<SimPlayer> credited)
+        => p.PartyId != null && p.LootMasterId is int master && master != p.Id
+           && credited.FirstOrDefault(c => c.Id == master && !c.IsDead && c.PartyId == p.PartyId) is { } m
+            ? m : p;
+
+    /// <summary>Sets <paramref name="id"/>'s loot master (P4/MP5; the host decides; null: own rolls).</summary>
+    public void SetLootMaster(int id, int? lootMaster)
+    {
+        if (_players.TryGetValue(id, out var p)) p.LootMasterId = lootMaster;
+    }
+
     public void SetParty(int id, int? partyId)
     {
-        if (_players.TryGetValue(id, out var p)) p.PartyId = partyId;
+        if (!_players.TryGetValue(id, out var p)) return;
+        p.PartyId = partyId;
+        if (partyId is null) p.LootMasterId = null;
     }
 
     /// <summary>The other members of <paramref name="p"/>'s party on its face (none without a party).</summary>
@@ -614,11 +632,23 @@ public sealed class WorldSim
     private void Kill(SimPlayer killer, SimMonster m)
     {
         int? roomId = m.SpawnFace >= 0 ? _mesh.Faces[m.SpawnFace].RoomId : null;
-        foreach (var p in KillCredit(killer, m))
+        var credited = KillCredit(killer, m).ToList();
+        foreach (var p in credited)
         {
-            var reward = p.IsDead ? KillRewards.GrantQuestCredit(p.Character, m.Data, roomId)
-                                  : KillRewards.Grant(p.Character, m.Data, roomId);
-            if (reward.Dropped.Count > 0) Drop(p, m.Position, reward.Dropped);
+            if (p.IsDead)
+            {
+                _events.Add(new MonsterKilledEvent(p.Id, m, KillRewards.GrantQuestCredit(p.Character, m.Data, roomId)));
+                continue;
+            }
+            var to = LootTarget(p, credited);
+            var reward = KillRewards.Grant(p.Character, m.Data, roomId, to.Character);
+            if (reward.Dropped.Count > 0) Drop(to, m.Position, reward.Dropped);
+            if (to != p)
+            {
+                reward = reward with { LootRecipient = to.Character.Name };
+                if (reward.Looted.Count + reward.Dropped.Count > 0)
+                    _events.Add(new PartyLootEvent(to.Id, p.Character.Name, KillSummary.Lines(reward.Looted), reward.Dropped.Count));
+            }
             _events.Add(new MonsterKilledEvent(p.Id, m, reward));
         }
 
