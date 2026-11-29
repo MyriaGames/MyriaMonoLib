@@ -17,8 +17,8 @@ public readonly record struct AiTarget(int Id, Vector2 Position);
 /// template is never mutated.
 ///
 /// Behaviour: idle until a target comes within <see cref="AggroRadius"/> or attacks it, then chase
-/// (staying on its own navmesh face) and attack every <see cref="AttackInterval"/> seconds in melee
-/// range. Several players (P3): it goes for whoever has the most <see cref="Threat"/> (Lib's aggro
+/// (staying on its own navmesh face) and attack every <see cref="AttackInterval"/> seconds within
+/// <see cref="AttackRange"/> (melee, or a ranged monster's, RT3). Several players (P3): it goes for whoever has the most <see cref="Threat"/> (Lib's aggro
 /// rule, kept per monster), else stays on its current target, else the nearest. Gives up past
 /// <see cref="LeashRadius"/> when nobody is left in reach, and forgets its threat then. Dead
 /// monsters respawn at their spawn point after the template's RespawnSeconds.
@@ -27,7 +27,7 @@ public sealed class SimMonster
 {
     public const float AggroRadius    = 10f;
     public const float LeashRadius    = 20f;   // stops chasing past this distance
-    public const float AttackRadius   = 2.2f;
+    public const float AttackRadius   = 2.2f;   // melee; ranged monsters have more (AttackRange)
     public const float MoveSpeed      = 2.5f;
     public const float AttackInterval = 1.8f;
 
@@ -116,9 +116,17 @@ public sealed class SimMonster
         if (State == MonsterAiState.Aggroed) State = MonsterAiState.Idle;
     }
 
+    /// <summary>How close it must be to attack (RT3): melee <see cref="AttackRadius"/>, or a ranged
+    /// monster's range from <see cref="CombatRanges"/>. A ranged one stops there and shoots.</summary>
+    public float AttackRange { get; }
+
+    /// <summary>Attacks from a distance rather than in melee.</summary>
+    public bool IsRanged => AttackRange > AttackRadius + 0.01f;
+
     public SimMonster(Monster template, Vector2 position, int spawnFace, int id = 0)
     {
         Id            = id;
+        AttackRange   = CombatRanges.Monster(template.Id) ?? AttackRadius;
         Data          = template.Clone();
         Position      = position;
         SpawnPosition = position;
@@ -193,7 +201,7 @@ public sealed class SimMonster
                 TargetId = tgt.Id;
 
                 float dist = Vector2.Distance(Position, tgt.Position);
-                if (dist > AttackRadius)
+                if (dist > AttackRange)
                 {
                     // Walk toward the target, but never leave the spawn face.
                     var dir = tgt.Position - Position;
@@ -205,6 +213,8 @@ public sealed class SimMonster
                 }
                 else
                 {
+                    var face = tgt.Position - Position;   // turn to the target (a ranged one may stand still)
+                    if (face.LengthSquared() > 0.001f) Yaw = MathF.Atan2(face.X, face.Y);
                     _attackTimer -= dt;
                     if (_attackTimer <= 0f)
                     {

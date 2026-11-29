@@ -28,6 +28,10 @@
     <Content Include="Data\world.json" Link="Content\world.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <!-- Per-skill and ranged-monster reach (RT2/RT3, see Combat/CombatRanges). -->
+    <Content Include="Data\combat_ranges.json" Link="Content\combat_ranges.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
 
 </Project>

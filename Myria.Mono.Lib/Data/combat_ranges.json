@@ -1,0 +1,35 @@
+{
+  "_comment": "Real-time reach (world units) for Myria.Mono only (RT2/RT3). Skills: overrides the caster's class reach (classes.json attackRange: 10 archers/hunters, 8 mages, 2.4 melee); a Range set in Lib's skills.json still wins. Monsters: attack range; above melee (2.2) they stop at that distance and shoot.",
+  "skills": {
+    "crippling_shot": 12,
+    "swift_strike": 2.4,
+    "feral_slash": 2.4,
+    "mark_prey": 14,
+    "snare": 8,
+    "challenge": 8,
+    "war_cry": 6,
+    "battle_roar": 6,
+    "holy_light": 8,
+    "smite": 8,
+    "poison_dagger": 6,
+    "spark": 6,
+    "frost_shard": 10,
+    "mana_drain": 6,
+    "void_spike": 10,
+    "thorn_lash": 6,
+    "nature_bolt": 8,
+    "soul_drain": 6,
+    "shadow_veil": 6
+  },
+  "monsters": {
+    "7": 8,
+    "11": 7,
+    "13": 6,
+    "22": 9,
+    "25": 6,
+    "32": 7,
+    "42": 7,
+    "47": 9,
+    "51": 7
+  }
+}

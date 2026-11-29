@@ -50,9 +50,10 @@ public static class CombatRules
     public static float AttackRange(Character c)
         => ClassProfile.All.TryGetValue(c.Class, out var profile) ? profile.AttackRange : DefaultMeleeRange;
 
-    /// <summary>A skill's own Range overrides the class reach when set (&gt; 0).</summary>
+    /// <summary>A skill's reach: its own Range from Lib's data when set (&gt; 0), else Mono's
+    /// per-skill range (<see cref="CombatRanges"/>, RT2), else the class reach.</summary>
     public static float SkillRange(Skill skill, Character c)
-        => skill.Range > 0f ? skill.Range : AttackRange(c);
+        => skill.Range > 0f ? skill.Range : CombatRanges.Skill(skill.Id) ?? AttackRange(c);
 
     /// <summary>Seconds before <paramref name="skill"/> can be used again: its Lib cooldown in turns,
     /// at least <see cref="GlobalCooldown"/>.</summary>
