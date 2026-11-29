@@ -90,6 +90,13 @@ public static class WorldHubNames
     public const string EnterGuildHall       = nameof(EnterGuildHall);       // through the own guild's door nearby
     public const string LeaveGuildHall       = nameof(LeaveGuildHall);       // through the hall's door
 
+    // Friends and blocks (MP8)
+    public const string RequestFriend   = nameof(RequestFriend);    // character name (may be offline)
+    public const string AcceptFriend    = nameof(AcceptFriend);     // the requester's name
+    public const string RemoveFriend    = nameof(RemoveFriend);     // name: unfriend, decline or withdraw
+    public const string BlockCharacter  = nameof(BlockCharacter);   // character name
+    public const string UnblockCharacter = nameof(UnblockCharacter); // character name
+
     // Realm → client
     public const string Snapshot  = nameof(Snapshot);
     public const string Events    = nameof(Events);
@@ -102,6 +109,7 @@ public static class WorldHubNames
     public const string MyShop      = nameof(MyShop);        // ShopState of the own shop, or null: none
     public const string ShopView    = nameof(ShopView);      // ShopView being browsed, or null: closed
     public const string Guild       = nameof(Guild);         // GuildInfo: the own guild (or none) and invites
+    public const string Friends     = nameof(Friends);       // FriendsInfo: friends, requests, blocks
 }
 
 /// <summary>Chat channels (P4). <see cref="Say"/> reaches the players you can see (within
@@ -193,7 +201,38 @@ public static class ChatCodes
     public const string GuildRoomRank     = "guild_room_rank";    // {0}: GuildRoomType, {1}: GuildRank
     public const string GuildDonated      = "guild_donated";      // {0}: name, {1}: bronze
     public const string GuildHallLeft     = "guild_hall_left";    // you were taken out (no longer allowed)
+
+    // Friends and blocks (MP8)
+    public const string FriendRefused     = "friend_refused";     // {0}: FriendReasons code
+    public const string FriendRequestSent = "friend_request_sent"; // {0}: name
+    public const string FriendRequested   = "friend_requested";   // {0}: name (to the one asked)
+    public const string FriendAdded       = "friend_added";       // {0}: name (both sides)
+    public const string FriendRemoved     = "friend_removed";     // {0}: name
+    public const string FriendOnline      = "friend_online";      // {0}: name
+    public const string FriendOffline     = "friend_offline";     // {0}: name
+    public const string Blocked           = "blocked";            // {0}: name
+    public const string Unblocked         = "unblocked";          // {0}: name
+    public const string CantMessage       = "cant_message";       // {0}: name (it blocked you)
 }
+
+/// <summary>Why a friend or block request was refused (MP8); the client words them.</summary>
+public static class FriendReasons
+{
+    public const string NoSuchCharacter = "no_such_character";   // also when it blocked you
+    public const string Self            = "self";
+    public const string AlreadyFriends  = "already_friends";     // or a request is already open
+    public const string NoRequest       = "no_request";
+    public const string NotFriends      = "not_friends";
+    public const string AlreadyBlocked  = "already_blocked";
+    public const string NotBlocked      = "not_blocked";
+    public const string TooMany         = "too_many";
+}
+
+/// <summary>A friend as the friends window lists them; <see cref="Place"/>: where they are if online.</summary>
+public sealed record FriendState(string Name, int Level, string Class, bool Online, string? Place = null);
+
+/// <summary>The player's friends (MP8): accepted friends, requests to and from it, and whom it blocks.</summary>
+public sealed record FriendsInfo(List<FriendState> Friends, List<string> Incoming, List<string> Outgoing, List<string> Blocked);
 
 /// <summary>Why a guild request was refused (MP7); the client words them.</summary>
 public static class GuildReasons
