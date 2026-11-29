@@ -93,6 +93,7 @@ public sealed class WorldSim
             foreach (int face in visitedFaces)
                 if (face >= 0 && face < _mesh.Faces.Length) p.VisitedMutable.Add(face);
         _players[id] = p;
+        _gridDirty = true;
         Visit(p);
         return p;
     }
@@ -102,6 +103,7 @@ public sealed class WorldSim
     public void RemovePlayer(int id)
     {
         if (!_players.Remove(id)) return;
+        _gridDirty = true;
         ForgetPlayer(id);
         _drops.RemoveAll(d => !_players.Values.Any(p => CanLoot(p, d)));
     }
@@ -115,6 +117,18 @@ public sealed class WorldSim
     public SimPlayer? GetPlayer(int id) => _players.GetValueOrDefault(id);
 
     public IEnumerable<SimPlayer> Players => _players.Values;
+
+    // NA4: players by grid cell, rebuilt on demand after anyone moved, joined or left.
+    private readonly PlayerGrid _grid = new(Net.WorldMessages.PlayerInterestRadius);
+    private bool _gridDirty = true;
+
+    /// <summary>The players within <paramref name="radius"/> of <paramref name="at"/> (inclusive),
+    /// found through a grid instead of a scan of everyone (NA4).</summary>
+    public IEnumerable<SimPlayer> PlayersWithin(Vector2 at, float radius)
+    {
+        if (_gridDirty) { _grid.Rebuild(_players.Values); _gridDirty = false; }
+        return _grid.Within(at, radius);
+    }
 
     // ── Monsters ──────────────────────────────────────────────────────────────
 
@@ -245,6 +259,7 @@ public sealed class WorldSim
     {
         if (!_players.TryGetValue(id, out var p)) return;
         p.Position      = position;
+        _gridDirty      = true;
         p.Face          = _mesh.FindFaceIndex(position);
         p.MoveDirection = Vector2.Zero;
         p.ClearCombat();
@@ -489,6 +504,7 @@ public sealed class WorldSim
             Visit(p);
         }
         p.Position = step.Position;
+        _gridDirty = true;
         p.Yaw      = step.Yaw;
     }
 

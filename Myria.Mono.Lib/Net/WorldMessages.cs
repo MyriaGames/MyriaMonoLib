@@ -32,8 +32,8 @@ public static class WorldMessages
             player.DiscoveredWaypoints.Order().ToList());
 
         var monsters = sim.MonstersOnFace(player.Face).Select(Monster).ToList();
-        var others = sim.Players
-            .Where(o => o != player && System.Numerics.Vector2.Distance(o.Position, player.Position) <= PlayerInterestRadius)
+        var others = sim.PlayersWithin(player.Position, PlayerInterestRadius)
+            .Where(o => o != player).OrderBy(o => o.Id)
             .Select(Other).ToList();
         var drops = sim.DropsOf(player.Id).Select(d => new GroundDropState(d.Id, d.Position.X, d.Position.Y)).ToList();
         return new WorldSnapshot(tick, timeOfDay, lastInputSeq, self, monsters, others, Drops: drops);
