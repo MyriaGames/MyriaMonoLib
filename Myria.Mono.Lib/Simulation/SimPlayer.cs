@@ -34,6 +34,8 @@ public sealed class SimPlayer
     /// <summary>The party's loot master (a player id; the host decides), else null: everyone
     /// rolls their own loot.</summary>
     public int?        LootMasterId  { get; internal set; }
+    /// <summary>Extra kill XP as a share of the monster's (the host sets it: a guild rookie's bonus).</summary>
+    public double      XpBonus       { get; set; }
 
     /// <summary>Remaining cooldown per skill id, in seconds.</summary>
     public IReadOnlyDictionary<string, float> Cooldowns => CooldownsMutable;

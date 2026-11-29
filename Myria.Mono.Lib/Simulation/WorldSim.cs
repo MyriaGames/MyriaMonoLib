@@ -664,7 +664,7 @@ public sealed class WorldSim
         foreach (var p in KillCredit(killer, m))
         {
             var reward = p.IsDead ? KillRewards.GrantQuestCredit(p.Character, m.Data, roomId)
-                                  : KillRewards.Grant(p.Character, m.Data, roomId);
+                                  : KillRewards.Grant(p.Character, m.Data, roomId, p.XpBonus);
             IReadOnlyList<Net.LootLine> yours = [];
             string? master = null;
             if (drop != null && CanLoot(p, drop)) yours = lines;

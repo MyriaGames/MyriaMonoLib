@@ -24,10 +24,12 @@ public static class KillRewards
 {
     /// <param name="roomId">The room the kill happened in; room-bound quest objectives only count
     /// kills there.</param>
-    public static KillReward Grant(Character character, Monster monster, int? roomId)
+    /// <param name="xpBonus">Extra XP as a share of the monster's (a guild rookie's 0.07).</param>
+    public static KillReward Grant(Character character, Monster monster, int? roomId, double xpBonus = 0)
     {
-        character.GainXp(monster.Exp);
-        return new KillReward(monster.Exp, CreditQuests(character, monster, roomId));
+        long xp = monster.Exp + (xpBonus > 0 ? (long)(monster.Exp * xpBonus) : 0);
+        character.GainXp(xp);
+        return new KillReward(xp, CreditQuests(character, monster, roomId));
     }
 
     /// <summary>Quest kill progress only (no XP): what a fallen member of a fight gets when the

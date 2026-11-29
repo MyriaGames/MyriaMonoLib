@@ -77,6 +77,11 @@ public static class WorldHubNames
     public const string DemoteInGuild        = nameof(DemoteInGuild);        // character name
     public const string TransferGuildLeader  = nameof(TransferGuildLeader);  // character name
     public const string DisbandGuild         = nameof(DisbandGuild);
+    public const string InviteRookieToGuild  = nameof(InviteRookieToGuild);  // character name (below level 20)
+    public const string ApplyToGuild         = nameof(ApplyToGuild);         // guild tag or name, message (may be null)
+    public const string ApproveGuildApplication = nameof(ApproveGuildApplication); // application id
+    public const string RejectGuildApplication  = nameof(RejectGuildApplication);  // application id
+    public const string SetGuildApplications = nameof(SetGuildApplications);  // true: open, false: invite only
 
     // Realm → client
     public const string Snapshot  = nameof(Snapshot);
@@ -172,6 +177,10 @@ public static class ChatCodes
     public const string GuildNewLeader    = "guild_new_leader";   // {0}: name
     public const string GuildDisbanded    = "guild_disbanded";    // {0}: guild name
     public const string NotInGuild        = "not_in_guild";
+    public const string GuildApplied      = "guild_applied";      // {0}: guild name (to the applicant)
+    public const string GuildApplication  = "guild_application";  // {0}: applicant (to the guild's officers)
+    public const string GuildApplicationRejected = "guild_application_rejected"; // {0}: guild name
+    public const string GuildApplications = "guild_applications"; // {0}: "open" or "closed"
 }
 
 /// <summary>Why a guild request was refused (MP7); the client words them.</summary>
@@ -196,19 +205,33 @@ public static class GuildReasons
     public const string CantPromote        = "cant_promote";
     public const string CantDemote         = "cant_demote";
     public const string Self               = "self";
+    public const string TooHighForRookie   = "too_high_for_rookie";
+    public const string RookiesFull        = "rookies_full";
+    public const string NoSuchGuild        = "no_such_guild";
+    public const string NotAccepting       = "not_accepting";
+    public const string AlreadyApplied     = "already_applied";
+    public const string NoApplication      = "no_application";
+    public const string MessageTooLong     = "message_too_long";
 }
 
-/// <summary>Guild ranks (MP7), the classic realm's: officers invite and kick, the leader runs it.</summary>
-public enum GuildRank { Member = 1, Elite = 2, Ward = 3, Officer = 4, Leader = 5 }
+/// <summary>Guild ranks (MP7), the classic realm's: officers invite and kick, the leader runs it.
+/// <see cref="Rookie"/>: a new player (below level 20) the guild sponsors: bonus XP, and a commission
+/// on its NPC purchases goes to the treasury.</summary>
+public enum GuildRank { Rookie = 0, Member = 1, Elite = 2, Ward = 3, Officer = 4, Leader = 5 }
 
 /// <summary>One member of the player's guild, as the guild window lists them.</summary>
 public sealed record GuildMemberState(string Name, GuildRank Rank, int Level, string Class, bool Online);
 
-/// <summary>The player's guild (MP7): its name, tag, the player's rank and the roster.</summary>
-public sealed record GuildState(string Name, string Tag, GuildRank MyRank, List<GuildMemberState> Members);
+/// <summary>The player's guild (MP7): its name, tag, the player's rank and the roster; the treasury,
+/// whether it takes applications, and (for officers and the leader) the applications waiting.</summary>
+public sealed record GuildState(string Name, string Tag, GuildRank MyRank, List<GuildMemberState> Members,
+                                long Treasury = 0, bool ApplicationsOpen = true, List<GuildApplicationState>? Applications = null);
 
-/// <summary>A guild invite waiting for the player's answer.</summary>
-public sealed record GuildInviteState(int Id, string GuildName, string Tag, string Inviter);
+/// <summary>A guild invite waiting for the player's answer; <see cref="AsRookie"/>: to join as a rookie.</summary>
+public sealed record GuildInviteState(int Id, string GuildName, string Tag, string Inviter, bool AsRookie = false);
+
+/// <summary>Someone asking to join the guild, as officers see it.</summary>
+public sealed record GuildApplicationState(int Id, string Name, int Level, string Class, string? Message);
 
 /// <summary>What the realm sends about guilds: the own guild (null: none) and pending invites.</summary>
 public sealed record GuildInfo(GuildState? Guild, List<GuildInviteState> Invites);
