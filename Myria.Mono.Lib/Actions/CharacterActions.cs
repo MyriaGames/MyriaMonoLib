@@ -191,8 +191,12 @@ public sealed class CharacterActions(Character player, Func<int?> currentRoomId,
 
     // ── Equipment ─────────────────────────────────────────────────────────────
 
+    /// <summary>Gear can't be changed mid-fight or while dead (the classic realm's V02-013 rule).</summary>
+    private string? GearLocked() => player.CurrentHealth <= 0 ? "dead" : _isInCombat() ? "in_combat" : null;
+
     public EquipItemResult Equip(ItemRef item)
     {
+        if (GearLocked() is { } locked) return new EquipItemResult(false, locked);
         if (Resolve(item) is not EquipmentItem eq) return new EquipItemResult(false, "item_not_found");
         if (!eq.FitsClass(player))                return new EquipItemResult(false, "wrong_class");
         if (!eq.MeetsLevel(player))               return new EquipItemResult(false, "level_too_low");
@@ -207,6 +211,7 @@ public sealed class CharacterActions(Character player, Func<int?> currentRoomId,
 
     public GameActionResult Unequip(string slot)
     {
+        if (GearLocked() is { } locked) return GameActionResult.Fail(locked);
         var item = GetSlot(slot);
         if (item == null) return GameActionResult.Fail("slot_empty");
         if (!player.Inventory.AddItem(item, player, "unequip")) return GameActionResult.Fail("inventory_full");
