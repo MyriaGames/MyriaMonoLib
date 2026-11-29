@@ -56,6 +56,16 @@ public static class WorldHubNames
     public const string ReadyTrade      = nameof(ReadyTrade);
     public const string CancelTrade     = nameof(CancelTrade);
 
+    // Player shops (MP6)
+    public const string OpenShop          = nameof(OpenShop);           // here (a city room)
+    public const string CloseShop         = nameof(CloseShop);
+    public const string DepositShopItem   = nameof(DepositShopItem);    // ItemRef, quantity
+    public const string WithdrawShopItem  = nameof(WithdrawShopItem);   // line index, item id, quantity
+    public const string SetShopPrice      = nameof(SetShopPrice);       // line index, item id, bronze (0: off sale)
+    public const string BrowseShop        = nameof(BrowseShop);         // owner's character name
+    public const string StopBrowsingShop  = nameof(StopBrowsingShop);
+    public const string BuyFromShop       = nameof(BuyFromShop);        // owner, line index, item id, quantity
+
     // Realm → client
     public const string Snapshot  = nameof(Snapshot);
     public const string Events    = nameof(Events);
@@ -65,6 +75,8 @@ public static class WorldHubNames
     public const string PartyInvite = nameof(PartyInvite);   // the inviter's character name
     public const string TradeInvite = nameof(TradeInvite);   // the proposer's character name
     public const string Trade       = nameof(Trade);         // TradeState, or null when the trade ended
+    public const string MyShop      = nameof(MyShop);        // ShopState of the own shop, or null: none
+    public const string ShopView    = nameof(ShopView);      // ShopView being browsed, or null: closed
 }
 
 /// <summary>Chat channels (P4). <see cref="Say"/> reaches the players you can see (within
@@ -123,6 +135,14 @@ public static class ChatCodes
     public const string TradeFailed     = "trade_failed";       // {0}: TradeRules reason
     public const string TradeRefused    = "trade_refused";      // {0}: TradeRules reason (an offer change)
     public const string TradeDone       = "trade_done";         // {0}: partner
+
+    // Player shops (MP6)
+    public const string ShopOpened      = "shop_opened";
+    public const string ShopClosed      = "shop_closed";
+    public const string ShopRefused     = "shop_refused";       // {0}: ShopRules reason
+    public const string ShopSold        = "shop_sold";          // {0}: buyer, {1}: item name key, {2}: amount, {3}: price, {4}: fee (bronze)
+    public const string ShopBought      = "shop_bought";        // {0}: item name key, {1}: amount, {2}: price (bronze), {3}: seller
+    public const string ShopGone        = "shop_gone";          // {0}: owner (closed, or out of reach)
 }
 
 /// <summary>One member of the player's party, as the party frames show them.
@@ -132,6 +152,23 @@ public sealed record PartyMemberState(string Name, string Class, int Level, int 
 /// <summary>One line of a trade offer: Lib's item id and name key, how many, and for equipment
 /// its upgrade level and craft quality (the piece itself changes hands).</summary>
 public sealed record TradeLineState(string ItemId, string Name, int Quantity, int UpgradeLevel = 0, float CraftQuality = 1f);
+
+/// <summary>One line of a player shop's stock (MP6): its index (purchases name it with the item id,
+/// in case the stock changed), Lib's item id and name key, how many, the unit price in bronze (null:
+/// stored, not for sale) and, for equipment, its upgrade level and craft quality.</summary>
+public sealed record ShopLineState(int Index, string ItemId, string Name, int Quantity, long? Price,
+                                   int UpgradeLevel = 0, float CraftQuality = 1f);
+
+/// <summary>The own shop (MP6). <see cref="Open"/>: buyers see it now (owner in its room, or a
+/// Merchant's Seal in the stock); <see cref="Remote"/>: open while away, so sales pay the fee.</summary>
+public sealed record ShopState(int RoomId, float X, float Z, List<ShopLineState> Stock, bool Open, bool Remote);
+
+/// <summary>Another player's shop being browsed (MP6): only what's for sale.</summary>
+public sealed record ShopView(string Owner, List<ShopLineState> Listings);
+
+/// <summary>A shop stall in sight (MP6): whose, and where. <see cref="Open"/> is false only for the
+/// player's own shop while buyers can't see it.</summary>
+public sealed record ShopSpotState(string Owner, float X, float Z, bool Open = true);
 
 /// <summary>A running trade (MP5) as one side sees it. Any change to an offer clears both ready flags.</summary>
 public sealed record TradeState(string Partner, List<TradeLineState> Mine, List<TradeLineState> Theirs,
@@ -206,7 +243,7 @@ public sealed record OtherPlayerState(
 public sealed record WorldSnapshot(long Tick, float TimeOfDay, int LastInputSeq,
                                    PlayerState Self, List<MonsterState> Monsters,
                                    List<OtherPlayerState> Players, PartyState? Party = null,
-                                   List<GroundDropState>? Drops = null);
+                                   List<GroundDropState>? Drops = null, List<ShopSpotState>? Shops = null);
 
 /// <summary>A monster's loot on the ground that the player may pick up (MP5: the party, or player,
 /// with the most damage owns it; with a loot master only they see it).</summary>

@@ -116,7 +116,7 @@ public static class TradeRules
     /// <summary>Whether everything in <paramref name="incoming"/> fits <paramref name="c"/> together:
     /// room in its matching stacks first, then new slots, against the free slots plus the slots its
     /// own outgoing pieces free up (outgoing stacks may only shrink, so they aren't counted).</summary>
-    private static bool Fits(Character c, TradeOffer incoming, TradeOffer outgoing)
+    internal static bool Fits(Character c, TradeOffer incoming, TradeOffer outgoing)
     {
         long slotsNeeded = incoming.Lines.Count(l => l.Piece is not null);
         foreach (var line in incoming.Lines.Where(l => l.Piece is null))

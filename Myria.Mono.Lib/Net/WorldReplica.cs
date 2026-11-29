@@ -155,8 +155,11 @@ public sealed class WorldReplica
     /// <summary>The player's party as of the last snapshot (P4), or null.</summary>
     public PartyState? Party { get; private set; }
 
-    /// <summary>The player's own loot on the ground as of the last snapshot (P4).</summary>
+    /// <summary>The loot on the ground the player may pick up, as of the last snapshot.</summary>
     public IReadOnlyList<GroundDropState> Drops { get; private set; } = [];
+
+    /// <summary>Shop stalls in sight as of the last snapshot (MP6).</summary>
+    public IReadOnlyList<ShopSpotState> Shops { get; private set; } = [];
 
     public void ApplySnapshot(WorldSnapshot s)
     {
@@ -164,6 +167,7 @@ public sealed class WorldReplica
         LastAckedInput = s.LastInputSeq;
         Party = s.Party;
         Drops = s.Drops ?? [];
+        Shops = s.Shops ?? [];
 
         var self = s.Self;
         var c = Player.Character;
