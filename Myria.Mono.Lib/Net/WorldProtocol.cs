@@ -66,6 +66,18 @@ public static class WorldHubNames
     public const string StopBrowsingShop  = nameof(StopBrowsingShop);
     public const string BuyFromShop       = nameof(BuyFromShop);        // owner, line index, item id, quantity
 
+    // Guilds (MP7)
+    public const string CreateGuild          = nameof(CreateGuild);          // tag, name
+    public const string InviteToGuild        = nameof(InviteToGuild);        // character name (may be offline)
+    public const string AcceptGuildInvite    = nameof(AcceptGuildInvite);    // invite id
+    public const string DeclineGuildInvite   = nameof(DeclineGuildInvite);   // invite id
+    public const string LeaveGuild           = nameof(LeaveGuild);
+    public const string KickFromGuild        = nameof(KickFromGuild);        // character name
+    public const string PromoteInGuild       = nameof(PromoteInGuild);       // character name
+    public const string DemoteInGuild        = nameof(DemoteInGuild);        // character name
+    public const string TransferGuildLeader  = nameof(TransferGuildLeader);  // character name
+    public const string DisbandGuild         = nameof(DisbandGuild);
+
     // Realm → client
     public const string Snapshot  = nameof(Snapshot);
     public const string Events    = nameof(Events);
@@ -77,6 +89,7 @@ public static class WorldHubNames
     public const string Trade       = nameof(Trade);         // TradeState, or null when the trade ended
     public const string MyShop      = nameof(MyShop);        // ShopState of the own shop, or null: none
     public const string ShopView    = nameof(ShopView);      // ShopView being browsed, or null: closed
+    public const string Guild       = nameof(Guild);         // GuildInfo: the own guild (or none) and invites
 }
 
 /// <summary>Chat channels (P4). <see cref="Say"/> reaches the players you can see (within
@@ -87,9 +100,10 @@ public static class ChatChannels
     public const string Party   = "party";
     public const string Global  = "global";
     public const string Whisper = "whisper";
+    public const string Guild   = "guild";     // MP7
     public const string System  = "system";
 
-    public static bool IsSendable(string channel) => channel is Say or Party or Global or Whisper;
+    public static bool IsSendable(string channel) => channel is Say or Party or Global or Whisper or Guild;
 }
 
 /// <summary>
@@ -143,7 +157,61 @@ public static class ChatCodes
     public const string ShopSold        = "shop_sold";          // {0}: buyer, {1}: item name key, {2}: amount, {3}: price, {4}: fee (bronze)
     public const string ShopBought      = "shop_bought";        // {0}: item name key, {1}: amount, {2}: price (bronze), {3}: seller
     public const string ShopGone        = "shop_gone";          // {0}: owner (closed, or out of reach)
+
+    // Guilds (MP7)
+    public const string GuildRefused      = "guild_refused";      // {0}: GuildReasons code
+    public const string GuildCreated      = "guild_created";      // {0}: guild name, {1}: tag
+    public const string GuildInviteSent   = "guild_invite_sent";  // {0}: name
+    public const string GuildInvited      = "guild_invited";      // {0}: guild name, {1}: tag, {2}: inviter
+    public const string GuildInviteDeclined = "guild_invite_declined"; // {0}: name
+    public const string GuildJoined       = "guild_joined";       // {0}: name
+    public const string GuildLeft         = "guild_left";         // {0}: name
+    public const string GuildKicked       = "guild_kicked";       // {0}: name
+    public const string GuildYouWereKicked = "guild_you_were_kicked"; // {0}: guild name
+    public const string GuildRankChanged  = "guild_rank_changed"; // {0}: name, {1}: GuildRank
+    public const string GuildNewLeader    = "guild_new_leader";   // {0}: name
+    public const string GuildDisbanded    = "guild_disbanded";    // {0}: guild name
+    public const string NotInGuild        = "not_in_guild";
 }
+
+/// <summary>Why a guild request was refused (MP7); the client words them.</summary>
+public static class GuildReasons
+{
+    public const string AlreadyInGuild     = "already_in_guild";
+    public const string InvalidName        = "invalid_name";
+    public const string InvalidTag         = "invalid_tag";
+    public const string NameTaken          = "name_taken";
+    public const string TagTaken           = "tag_taken";
+    public const string NotInGuild         = "not_in_guild";
+    public const string InsufficientRank   = "insufficient_rank";
+    public const string NoSuchCharacter    = "no_such_character";
+    public const string TargetInGuild      = "target_in_guild";
+    public const string AlreadyInvited     = "already_invited";
+    public const string GuildFull          = "guild_full";
+    public const string NoInvite           = "no_invite";
+    public const string InviteExpired      = "invite_expired";
+    public const string NotAMember         = "not_a_member";
+    public const string EqualOrHigherRank  = "equal_or_higher_rank";
+    public const string LeaderMustTransfer = "leader_must_transfer";
+    public const string CantPromote        = "cant_promote";
+    public const string CantDemote         = "cant_demote";
+    public const string Self               = "self";
+}
+
+/// <summary>Guild ranks (MP7), the classic realm's: officers invite and kick, the leader runs it.</summary>
+public enum GuildRank { Member = 1, Elite = 2, Ward = 3, Officer = 4, Leader = 5 }
+
+/// <summary>One member of the player's guild, as the guild window lists them.</summary>
+public sealed record GuildMemberState(string Name, GuildRank Rank, int Level, string Class, bool Online);
+
+/// <summary>The player's guild (MP7): its name, tag, the player's rank and the roster.</summary>
+public sealed record GuildState(string Name, string Tag, GuildRank MyRank, List<GuildMemberState> Members);
+
+/// <summary>A guild invite waiting for the player's answer.</summary>
+public sealed record GuildInviteState(int Id, string GuildName, string Tag, string Inviter);
+
+/// <summary>What the realm sends about guilds: the own guild (null: none) and pending invites.</summary>
+public sealed record GuildInfo(GuildState? Guild, List<GuildInviteState> Invites);
 
 /// <summary>One member of the player's party, as the party frames show them.
 /// <see cref="Near"/>: within sight, so they share kills and group heals.</summary>
@@ -235,7 +303,7 @@ public sealed record MonsterState(
 public sealed record OtherPlayerState(
     int Id, string Name, string Class, int Level,
     float X, float Z, float Yaw, int Face,
-    int Hp, int MaxHp, bool Dead, int? TargetId, bool Attacking);
+    int Hp, int MaxHp, bool Dead, int? TargetId, bool Attacking, string? GuildTag = null);
 
 /// <summary>The world around the player, sent 10 times a second: itself, the monsters on its face
 /// and the other players within <see cref="WorldMessages.PlayerInterestRadius"/>.

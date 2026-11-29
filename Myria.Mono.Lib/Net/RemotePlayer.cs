@@ -12,6 +12,8 @@ public sealed class RemotePlayer
     public string Name  { get; private set; } = "";
     public string Class { get; private set; } = "";
     public int    Level { get; private set; }
+    /// <summary>Their guild's tag (MP7), or null.</summary>
+    public string? GuildTag { get; private set; }
 
     public Vector2 Position { get; internal set; }
     public float   Yaw      { get; private set; }
@@ -38,6 +40,7 @@ public sealed class RemotePlayer
         Name      = s.Name;
         Class     = s.Class;
         Level     = s.Level;
+        GuildTag  = s.GuildTag;
         Yaw       = s.Yaw;
         Face      = s.Face;
         Hp        = s.Hp;
