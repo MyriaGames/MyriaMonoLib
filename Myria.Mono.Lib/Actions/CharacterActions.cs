@@ -195,6 +195,17 @@ public sealed class CharacterActions(Character player, Func<int?> currentRoomId,
         return GameActionResult.Ok;
     }
 
+    /// <remarks>On the realm's character (CON-003 for the classic realm): dropping it only in the
+    /// client left the quest active on the server, its counters running, back after the next update.
+    /// The shared template is untouched, so the quest can be taken again from its giver.</remarks>
+    public GameActionResult AbandonQuest(string questId)
+    {
+        var active = player.ActiveQuests.FirstOrDefault(q => q.Id == questId);
+        if (active == null) return GameActionResult.Fail("not_active");
+        player.ActiveQuests.Remove(active);
+        return GameActionResult.Ok;
+    }
+
     // ── Equipment ─────────────────────────────────────────────────────────────
 
     /// <summary>Gear can't be changed mid-fight or while dead (the classic realm's V02-013 rule).</summary>

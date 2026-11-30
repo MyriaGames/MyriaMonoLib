@@ -29,6 +29,7 @@ public static class WorldHubNames
     public const string Sell         = nameof(Sell);
     public const string AcceptQuest  = nameof(AcceptQuest);
     public const string TurnInQuest  = nameof(TurnInQuest);
+    public const string AbandonQuest = nameof(AbandonQuest);
     public const string Equip        = nameof(Equip);          // ItemRef, slot key or null
     public const string UseItem      = nameof(UseItem);        // ItemRef (a consumable)
     public const string Unequip      = nameof(Unequip);
