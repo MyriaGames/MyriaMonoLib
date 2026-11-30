@@ -207,11 +207,12 @@ public sealed class SimMonster
                 float dist = Vector2.Distance(Position, tgt.Position);
                 if (dist > AttackRange)
                 {
-                    // Walk toward the target, but never leave the spawn face.
+                    // Walk toward the target, but never leave the spawn face nor walk through a wall
+                    // (once monsters roam further, town gates are their only way in too).
                     var dir = tgt.Position - Position;
                     if (dir.LengthSquared() > 0.001f) dir = Vector2.Normalize(dir);
                     var candidate = Position + dir * MoveSpeed * dt;
-                    if (navMesh.FindFaceIndex(candidate) == SpawnFace)
+                    if (navMesh.FindFaceIndex(candidate) == SpawnFace && !navMesh.Walls.Blocks(Position, candidate))
                         Position = candidate;
                     Yaw = MathF.Atan2(dir.X, dir.Y);
                 }

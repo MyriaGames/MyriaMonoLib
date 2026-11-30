@@ -12,13 +12,14 @@ public static class WorldMessages
 {
     /// <summary>
     /// Interest management (P3): how far away other players are sent. Monsters are sent per face
-    /// (the player's own; they never leave theirs and only those fight it), players by distance,
+    /// (the player's own and its neighbours'; they never leave theirs), players by distance,
     /// so someone walking up from the next face is seen before they step over. Well beyond the
     /// fog in clear weather and far enough for a face's width.
     /// </summary>
     public const float PlayerInterestRadius = 80f;
 
-    /// <summary>What <paramref name="player"/> sees: itself, the monsters on its face, and the other
+    /// <summary>What <paramref name="player"/> sees: itself, the monsters on its face and the faces
+    /// next to it, and the other
     /// players within <see cref="PlayerInterestRadius"/>, and its own loot on the ground.</summary>
     public static WorldSnapshot Snapshot(WorldSim sim, SimPlayer player, long tick, float timeOfDay, int lastInputSeq)
     {
@@ -31,7 +32,7 @@ public static class WorldMessages
             c.ActiveEffects.Select(e => e.DefinitionId).ToList(),
             player.DiscoveredWaypoints.Order().ToList());
 
-        var monsters = sim.MonstersOnFace(player.Face).Select(m => Monster(m, sim)).ToList();
+        var monsters = sim.Mesh.WithNeighbours(player.Face).SelectMany(sim.MonstersOnFace).Select(m => Monster(m, sim)).ToList();
         var others = sim.PlayersWithin(player.Position, PlayerInterestRadius)
             .Where(o => o != player).OrderBy(o => o.Id)
             .Select(Other).ToList();
@@ -49,7 +50,7 @@ public static class WorldMessages
         m.Id, m.Data.Id, m.Position.X, m.Position.Y, m.Yaw,
         m.Data.CurrentHealth, m.Data.MaxHealth, (int)m.State, m.IsStunned, m.IsPoisoned,
         m.IsRespawning ? m.RespawnTimeRemaining : 0f,
-        m.TargetId is int t ? sim?.GetPlayer(t)?.Character.Name : null);
+        m.TargetId is int t ? sim?.GetPlayer(t)?.Character.Name : null, m.SpawnFace);
 
     /// <summary>The wire form of a sim event, or null for events the client doesn't need.</summary>
     public static NetEvent? Event(SimEvent e) => e switch

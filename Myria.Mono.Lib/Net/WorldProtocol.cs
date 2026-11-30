@@ -403,7 +403,8 @@ public sealed record PlayerState(
 public sealed record MonsterState(
     int Id, int TemplateId, float X, float Z, float Yaw,
     int Hp, int MaxHp, int State, bool Stunned, bool Poisoned, float RespawnIn,
-    string? Target = null);   // the name of the player it's after (the target frame shows it)
+    string? Target = null,    // the name of the player it's after (the target frame shows it)
+    int Face = -1);           // its face (the player's own or a neighbour's)
 
 /// <summary>Another player near this one (P3): enough to draw them, name them and show their
 /// health. <see cref="Class"/> is Lib's class id (<c>CharacterClass</c>).</summary>

@@ -43,8 +43,7 @@ public sealed class WorldReplica
 
     private readonly Dictionary<int, SimMonster> _monsters = new();
     private readonly Dictionary<int, Vector2> _monsterTargets = new();
-    private List<SimMonster> _faceMonsters = new();
-    private int _monstersFace = -1;
+    private List<SimMonster> _visibleMonsters = new();   // the player's face and its neighbours'
     private readonly Dictionary<int, RemotePlayer> _others = new();
     private List<RemotePlayer> _otherList = new();
 
@@ -126,7 +125,7 @@ public sealed class WorldReplica
             }
         }
 
-        foreach (var m in _faceMonsters)
+        foreach (var m in _visibleMonsters)
             if (_monsterTargets.TryGetValue(m.Id, out var target))
                 m.Position += (target - m.Position) * MathF.Min(1f, MonsterSmoothing * dt);
         foreach (var o in _otherList)
@@ -198,14 +197,14 @@ public sealed class WorldReplica
         _realmYaw = self.Yaw;
         if (revived) MoveTo(_realmPosition.Value);
 
-        // Monsters on the player's face.
+        // Monsters on the player's face and the faces next to it.
         var seen = new List<SimMonster>(s.Monsters.Count);
         foreach (var ms in s.Monsters)
         {
             if (!_monsters.TryGetValue(ms.Id, out var m))
             {
                 if (_monsterTemplate(ms.TemplateId) is not { } template) continue;
-                m = new SimMonster(template, new Vector2(ms.X, ms.Z), self.Face, ms.Id);
+                m = new SimMonster(template, new Vector2(ms.X, ms.Z), ms.Face >= 0 ? ms.Face : self.Face, ms.Id);
                 _monsters[ms.Id] = m;
             }
             m.ApplyRemote(ms);
@@ -215,13 +214,12 @@ public sealed class WorldReplica
             _monsterTargets[ms.Id] = target;
             seen.Add(m);
         }
-        foreach (var gone in _faceMonsters.Except(seen))
+        foreach (var gone in _visibleMonsters.Except(seen))
         {
             _monsters.Remove(gone.Id);
             _monsterTargets.Remove(gone.Id);
         }
-        _faceMonsters = seen;
-        _monstersFace = self.Face;
+        _visibleMonsters = seen;
 
         // Other players in range (P3): new ones appear where they are, known ones glide.
         var nearby = new List<RemotePlayer>(s.Players?.Count ?? 0);
@@ -299,7 +297,7 @@ public sealed class WorldReplica
     /// <summary>A client-side event (a refusal answered later, a disconnect).</summary>
     public void AddLocalEvent(SimEvent e) => _events.Add(e);
 
-    public IReadOnlyList<SimMonster> MonstersOnFace(int face) => face == _monstersFace ? _faceMonsters : [];
+    public IReadOnlyList<SimMonster> MonstersOnFace(int face) => _visibleMonsters.Where(m => m.SpawnFace == face).ToList();
 
     /// <summary>The other players the realm says are near (P3).</summary>
     public IReadOnlyList<RemotePlayer> OtherPlayers => _otherList;

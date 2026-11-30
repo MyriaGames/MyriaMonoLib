@@ -815,5 +815,9 @@
     { "v": [566, 571, 572, 567   ], "roomId": null, "roomName": "Guild Treasury                ", "terrain": "interior" },
     { "v": [568, 567, 573, 574, 575, 576], "roomId": null, "roomName": "Officers' Hall                ", "terrain": "interior" },
     { "v": [575, 574, 577, 578   ], "roomId": null, "roomName": "Leader's Office               ", "terrain": "interior" }
+  ],
+  "walls": [
+    { "name": "Royas", "thickness": 1.6, "towerSize": 4.2, "ring": [[-88, -61], [42, -87], [50, 51], [-46, 32]],
+      "gates": [ { "name": "Royas South Gate", "edge": 0, "width": 7 }, { "name": "Royas North Gate", "edge": 2, "width": 7 } ] }
   ]
 }

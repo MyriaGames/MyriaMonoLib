@@ -10,14 +10,17 @@ public class NavMesh
 {
     public Vector2[] Vertices { get; }
     public NavFace[] Faces    { get; }
+    /// <summary>Town walls (world.json "walls"): solid except at their gates.</summary>
+    public WallSet   Walls    { get; }
 
     private readonly Dictionary<(int, int), List<int>> _grid = new();
     private readonly float _cellSize;
 
-    public NavMesh(Vector2[] vertices, NavFace[] faces, float cellSize = 60f)
+    public NavMesh(Vector2[] vertices, NavFace[] faces, float cellSize = 60f, WallSet? walls = null)
     {
         Vertices  = vertices;
         Faces     = faces;
+        Walls     = walls ?? WallSet.None;
         _cellSize = cellSize;
         BuildGrid();
     }
@@ -28,6 +31,42 @@ public class NavMesh
 
     /// <summary>Returns the index of the face that contains <paramref name="xz"/>,
     /// or -1 if no face covers that position.</summary>
+    /// <summary>The faces sharing an edge with <paramref name="face"/> (its neighbouring rooms), not
+    /// itself. Kept loaded together with the player's own face.</summary>
+    public IReadOnlyList<int> Neighbours(int face)
+    {
+        if (face < 0 || face >= Faces.Length) return [];
+        _neighbours ??= BuildNeighbours();
+        return _neighbours[face];
+    }
+    private int[][]? _neighbours;
+
+    /// <summary>Faces that share an edge (two consecutive vertex indices), from the vertex lists alone,
+    /// so it works for any mesh, loaded or built in code.</summary>
+    private int[][] BuildNeighbours()
+    {
+        var byEdge = new Dictionary<(int, int), List<int>>();
+        for (int fi = 0; fi < Faces.Length; fi++)
+        {
+            var v = Faces[fi].VertexIndices;
+            for (int i = 0; i < v.Length; i++)
+            {
+                int a = v[i], b = v[(i + 1) % v.Length];
+                var key = (Math.Min(a, b), Math.Max(a, b));
+                if (!byEdge.TryGetValue(key, out var list)) byEdge[key] = list = new();
+                list.Add(fi);
+            }
+        }
+        var result = new HashSet<int>[Faces.Length];
+        for (int i = 0; i < result.Length; i++) result[i] = new();
+        foreach (var list in byEdge.Values)
+            foreach (int a in list) foreach (int b in list) if (a != b) result[a].Add(b);
+        return result.Select(r => r.Order().ToArray()).ToArray();
+    }
+
+    /// <summary><paramref name="face"/> and its <see cref="Neighbours"/>.</summary>
+    public IEnumerable<int> WithNeighbours(int face) => face < 0 ? [] : Neighbours(face).Prepend(face);
+
     public int FindFaceIndex(Vector2 xz)
     {
         int cx = GridCell(xz.X), cz = GridCell(xz.Y);

@@ -28,14 +28,14 @@ public enum TravelResult { Travelled, NotAtWaypoint, NotDiscovered, Unavailable 
 /// The Mono client runs one in-process for offline play; the Mono realm will run the same class
 /// authoritatively with many players.
 ///
-/// Monsters are spawned per navmesh face the first time someone needs them and only advance on
-/// faces where a player stands (the same "only nearby monsters move" behaviour as before, and the
-/// natural unit for interest management later).
+/// Monsters are spawned per navmesh face the first time someone needs them and advance on the faces
+/// where a player stands and their neighbours (<see cref="NavMesh.Neighbours"/>), so the next room
+/// is already alive when a player walks in. A monster only fights players on its own face, and a
+/// player only hits monsters on theirs: one in the next room is walked to first.
 /// </summary>
 public sealed class WorldSim
 {
     private readonly NavMesh _mesh;
-    private readonly SpawnZoneLayout _layout;
     private readonly Func<int, Room?> _roomById;
     private readonly Func<Character, Room, bool> _canEnter;
     private readonly Random _rng;
@@ -52,12 +52,11 @@ public sealed class WorldSim
     /// <param name="canEnter">Whether a character meets a room's access requirements.</param>
     /// <param name="rng">Randomness for spawns and combat rolls; seed it for reproducible runs.</param>
     /// <param name="waypoints">The world's shrines (<see cref="Waypoints.Build"/>); none if omitted.</param>
-    public WorldSim(NavMesh mesh, SpawnZoneLayout layout, Func<int, Room?> roomById,
+    public WorldSim(NavMesh mesh, Func<int, Room?> roomById,
                     Func<Character, Room, bool> canEnter, Random? rng = null,
                     IReadOnlyList<Waypoint>? waypoints = null)
     {
         _mesh      = mesh;
-        _layout    = layout;
         _roomById  = roomById;
         _canEnter  = canEnter;
         _rng       = rng ?? Random.Shared;
@@ -141,7 +140,7 @@ public sealed class WorldSim
 
         var list = new List<SimMonster>();
         if (navFace.RoomId is int roomId && _roomById(roomId) is { HasMonsters: true } room)
-            foreach (var s in MonsterSpawner.Spawn(_mesh, face, room, _layout.GetZones(face), _rng))
+            foreach (var s in MonsterSpawner.Spawn(_mesh, face, room, _rng))
             {
                 var monster = new SimMonster(s.Template, s.Position, s.FaceIndex, ++_nextMonsterId);
                 _monstersById[monster.Id] = monster;
@@ -233,7 +232,7 @@ public sealed class WorldSim
         if (skill.Target == SkillTarget.SingleEnemy)
         {
             if (p.Target is not { IsAlive: true } target) return SkillUse.NoTarget;
-            if (Vector2.Distance(p.Position, target.Position) > CombatRules.SkillRange(skill, p.Character))
+            if (!CanReach(p, target, CombatRules.SkillRange(skill, p.Character)))
             {
                 p.PendingSkill = skill;
                 p.AutoMoving   = true;
@@ -414,8 +413,9 @@ public sealed class WorldSim
         foreach (var p in _players.Values)
             if (!p.IsDead) StepPlayer(p, dt);
 
-        // Monsters advance on faces where a living player stands; those players are their targets.
-        foreach (var face in _players.Values.Where(p => !p.IsDead && p.Face >= 0).Select(p => p.Face).Distinct().ToList())
+        // Monsters advance where a living player stands and in the rooms next to it (already spawned
+        // and alive when someone walks in); the players on a monster's own face are its targets.
+        foreach (var face in ActiveFaces().ToList())
             StepMonsters(face, dt);
 
         foreach (var p in _players.Values)
@@ -431,6 +431,17 @@ public sealed class WorldSim
         }
         AgeDrops(dt);
     }
+
+    /// <summary>The faces whose monsters are loaded and advancing: every living player's face and
+    /// its neighbours.</summary>
+    public IEnumerable<int> ActiveFaces()
+        => _players.Values.Where(p => !p.IsDead && p.Face >= 0).SelectMany(p => _mesh.WithNeighbours(p.Face)).Distinct();
+
+    /// <summary>Whether <paramref name="p"/> can hit <paramref name="m"/> from where it stands at
+    /// <paramref name="range"/>: in range and on the monster's own face (a monster can't follow a
+    /// player out of its room, so nobody fights it from across the border).</summary>
+    private static bool CanReach(SimPlayer p, SimMonster m, float range)
+        => p.Face == m.SpawnFace && Vector2.Distance(p.Position, m.Position) <= range;
 
     /// <summary>Returns and clears everything that happened since the last call.</summary>
     public IReadOnlyList<SimEvent> DrainEvents()
@@ -450,7 +461,7 @@ public sealed class WorldSim
         // Priority: walking toward a queued skill > manual movement > auto-attack approach.
         if (p.AutoMoving && p.Target is { IsAlive: true } target && p.PendingSkill is { } pending)
         {
-            if (Vector2.Distance(p.Position, target.Position) <= CombatRules.SkillRange(pending, p.Character))
+            if (CanReach(p, target, CombatRules.SkillRange(pending, p.Character)))
             {
                 // Silenced on the way (a Lib effect): the queued skill fizzles, the attack goes on.
                 if (!CombatRules.IsSilenced(p.Character)) ExecuteSkill(p, pending, target);
@@ -472,7 +483,7 @@ public sealed class WorldSim
         }
         else if (p.AutoAttacking && p.Target is { IsAlive: true } t)
         {
-            if (Vector2.Distance(p.Position, t.Position) > CombatRules.AttackRange(p.Character))
+            if (!CanReach(p, t, CombatRules.AttackRange(p.Character)))
                 Move(p, Vector2.Normalize(t.Position - p.Position), dt);
             else if ((p.AutoAttackTimer -= dt) <= 0f)
             {

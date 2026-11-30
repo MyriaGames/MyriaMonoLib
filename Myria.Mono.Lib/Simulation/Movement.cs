@@ -11,8 +11,8 @@ namespace Myria.Mono.Lib.Simulation;
 public readonly record struct MoveStep(bool Moved, Vector2 Position, int Face, float Yaw, Room? Denied);
 
 /// <summary>
-/// The player movement rule: speed, staying on the navmesh, and room access when crossing onto
-/// another face. <see cref="WorldSim"/> moves players with it, and the online client predicts its
+/// The player movement rule: speed, staying on the navmesh, not through town walls (gates only),
+/// and room access when crossing onto another face. <see cref="WorldSim"/> moves players with it, and the online client predicts its
 /// own player with the very same step, so prediction and the realm agree.
 /// </summary>
 public static class Movement
@@ -26,6 +26,7 @@ public static class Movement
         var candidate = position + direction * SimPlayer.MoveSpeed * dt;
         int next = mesh.FindFaceIndex(candidate);
         if (next < 0) return new MoveStep(false, position, face, 0f, null);
+        if (mesh.Walls.Blocks(position, candidate)) return new MoveStep(false, position, face, 0f, null);   // gates only
 
         if (next != face)
         {

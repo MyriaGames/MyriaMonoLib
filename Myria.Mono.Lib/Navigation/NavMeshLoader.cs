@@ -6,7 +6,9 @@ namespace Myria.Mono.Lib.Navigation;
 public static class NavMeshLoader
 {
     // JSON DTOs
-    private sealed record MeshDto(float[][] Vertices, FaceDto[] Faces);
+    private sealed record MeshDto(float[][] Vertices, FaceDto[] Faces, WallDto[]? Walls);
+    private sealed record WallDto(string? Name, float[][] Ring, GateDto[]? Gates, float? Thickness, float? TowerSize);
+    private sealed record GateDto(string? Name, int Edge, float? At, float Width);
     private sealed record FaceDto(int[] V, int? RoomId, string? RoomName, string? Terrain,
                                   NpcPlacementDto[]? Npcs, GatherNodeDto[]? GatherNodes);
     private sealed record NpcPlacementDto(string Id, float X, float Z);
@@ -45,7 +47,12 @@ public static class NavMeshLoader
 
         ComputePortals(faces);
 
-        return new NavMesh(vertices, faces);
+        var walls = new WallSet((dto.Walls ?? []).Select(w => new Wall(w.Name ?? "",
+            w.Ring.Select(c => new Vector2(c[0], c[1])).ToArray(),
+            (w.Gates ?? []).Select(g => (g.Edge, g.At ?? 0.5f, g.Width, g.Name ?? "")),
+            w.Thickness ?? 1.6f, w.TowerSize ?? 4.2f)).ToArray());
+
+        return new NavMesh(vertices, faces, walls: walls);
     }
 
     // -----------------------------------------------------------------------
