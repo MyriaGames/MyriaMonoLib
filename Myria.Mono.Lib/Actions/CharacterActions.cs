@@ -40,9 +40,10 @@ public readonly record struct ItemRef(string Id, int InventoryIndex = -1);
 /// <param name="isInCombat">Whether a fight is going on (a monster is after the player).
 /// Defaults to never, for callers that don't care.</param>
 public sealed class CharacterActions(Character player, Func<int?> currentRoomId, Func<string, bool> isNpcHere,
-                                     Func<bool>? isInCombat = null)
+                                     Func<bool>? isInCombat = null, Func<DateTime>? clock = null)
 {
     private readonly Func<bool> _isInCombat = isInCombat ?? (() => false);
+    private readonly Func<DateTime> _clock = clock ?? (() => DateTime.UtcNow);
 
     /// <summary>Same cap as GameHub.MaxCraftBatch (A06 F3: unbounded batches overflowed).</summary>
     public const int MaxCraftBatch = 10_000;
@@ -94,13 +95,13 @@ public sealed class CharacterActions(Character player, Func<int?> currentRoomId,
 
     /// <remarks>Kept on Lib's <c>Npc.BuyItem</c> (refunds when the item doesn't fit, and applies
     /// inventory expansions, which GameHub's version doesn't). The item must be one this NPC
-    /// lists, as the server requires.</remarks>
+    /// sells here (its own list, plus a general trader's fill-ins, <see cref="Trading.NpcStock"/>).</remarks>
     public NpcShopBuyResult Buy(string npcId, string itemId, int quantity)
     {
         if (quantity <= 0)                   return new NpcShopBuyResult(false, "invalid_quantity", 0, 0);
         if (!TryNpcHere(npcId, out var npc)) return new NpcShopBuyResult(false, "npc_not_here", 0, 0);
 
-        var listed = npc.ItemRefs.FirstOrDefault(i => string.Equals(i.Id, itemId, StringComparison.OrdinalIgnoreCase));
+        var listed = Trading.NpcStock.For(npc, currentRoomId()).FirstOrDefault(i => string.Equals(i.Id, itemId, StringComparison.OrdinalIgnoreCase));
         if (listed == null) return new NpcShopBuyResult(false, "item_not_sold", 0, 0);
 
         long totalCost = (long)listed.BuyPrice * quantity;
@@ -148,7 +149,7 @@ public sealed class CharacterActions(Character player, Func<int?> currentRoomId,
         if (quest == null)                         return GameActionResult.Fail("unknown_quest");
         if (quest.IsDynamic)                       return GameActionResult.Fail("dynamic_quest");
         if (!QuestManager.IsAcceptable(quest, player)) return GameActionResult.Fail("not_acceptable");
-        if (!string.IsNullOrEmpty(quest.GiverNpcId) && !isNpcHere(quest.GiverNpcId))
+        if (!string.IsNullOrEmpty(quest.GiverNpcId) && !isNpcHere(quest.GiverNpcId) && !RepeatsFromTheQuestList(quest))
             return GameActionResult.Fail("npc_not_here");
 
         QuestManager.StartQuest(player, quest);
@@ -165,7 +166,8 @@ public sealed class CharacterActions(Character player, Func<int?> currentRoomId,
         var active = player.ActiveQuests.FirstOrDefault(q => q.Id == questId);
         if (active == null) return GameActionResult.Fail("not_active");
         if (active.IsDynamic) return Done(GameActionResult.Fail("dynamic_quest")); // realm-only (v0.3 guild quests)
-        if (!string.IsNullOrEmpty(active.ReturnNpcIdResolved) && !isNpcHere(active.ReturnNpcIdResolved))
+        if (!string.IsNullOrEmpty(active.ReturnNpcIdResolved) && !isNpcHere(active.ReturnNpcIdResolved)
+            && !RepeatsFromTheQuestList(active))
             return GameActionResult.Fail("npc_not_here");
 
         QuestManager.UpdateItemProgress(player);
@@ -194,6 +196,12 @@ public sealed class CharacterActions(Character player, Func<int?> currentRoomId,
         player.ActiveQuests.Remove(active);
         return GameActionResult.Ok;
     }
+
+    /// <summary>Wpf's quest list rule: a repeatable quest this character has finished before can be
+    /// taken again and handed in from the quest window, without walking to its NPC. The first run
+    /// and every other quest go through the NPC.</summary>
+    public bool RepeatsFromTheQuestList(Quest quest) =>
+        quest.IsRepeatable && player.RepeatableQuestRecords.TryGetValue(quest.Id, out var rec) && rec.TimesCompleted >= 1;
 
     /// <remarks>On the realm's character (CON-003 for the classic realm): dropping it only in the
     /// client left the quest active on the server, its counters running, back after the next update.
@@ -229,13 +237,35 @@ public sealed class CharacterActions(Character player, Func<int?> currentRoomId,
         return new EquipItemResult(true, null);
     }
 
-    /// <summary>Uses one of a consumable (a potion): not in a fight or while dead, like gear.</summary>
+    /// <summary>Uses one of a consumable (a potion): not in a fight or while dead, like gear, and not
+    /// below its level.</summary>
+    /// <summary>Seconds between two items used in a fight: Wpf's rule (<see cref="ConsumableItem.CombatCooldown"/>,
+    /// one potion every other turn) in Mono's turns of <see cref="Combat.CombatRules.CombatTurn"/>.</summary>
+    public const float ItemCooldownSeconds = (ConsumableItem.CombatCooldown + 1) * Combat.CombatRules.CombatTurn;
+
+    /// <summary>When each character last used an item in a fight. Kept beside the character (not on it:
+    /// it's Lib's), so it holds across the realm's per-call actions as long as the character lives.</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Character, System.Runtime.CompilerServices.StrongBox<DateTime>>
+        LastItemInFight = new();
+
+    /// <summary>Seconds before <paramref name="c"/> may use the next item in a fight (0: now).</summary>
+    public static float ItemCooldownLeft(Character c, DateTime now) =>
+        LastItemInFight.TryGetValue(c, out var last)
+            ? MathF.Max(0f, ItemCooldownSeconds - (float)(now - last.Value).TotalSeconds) : 0f;
+
+    /// <summary>Usable while fighting (Wpf's rule: potions in fights, one every other turn), not
+    /// while dead. Out of a fight there's no wait.</summary>
     public GameActionResult UseItem(ItemRef item)
     {
-        if (GearLocked() is { } locked) return GameActionResult.Fail(locked);
+        if (player.CurrentHealth <= 0) return GameActionResult.Fail("dead");
         if (Resolve(item) is not ConsumableItem consumable) return GameActionResult.Fail("not_usable");
+        if (!consumable.MeetsLevel(player)) return GameActionResult.Fail("level_too_low");   // v0.3 potion tiers
+        bool fighting = _isInCombat();
+        var now = _clock();
+        if (fighting && ItemCooldownLeft(player, now) > 0f) return GameActionResult.Fail("item_cooldown");
         consumable.Use(player);
         player.Inventory.ConsumeOne(consumable);
+        if (fighting) LastItemInFight.AddOrUpdate(player, new(now));
         return GameActionResult.Ok;
     }
 
@@ -274,6 +304,55 @@ public sealed class CharacterActions(Character player, Func<int?> currentRoomId,
         if (!JobManager.CanChangeJob(player)) return GameActionResult.Fail("job_cooldown");
 
         return JobManager.SetActiveJob(player, jobId) ? GameActionResult.Ok : GameActionResult.Fail("cannot_change_job");
+    }
+
+    /// <summary>The jobs window (Wpf's Jobs page): work as any job, or stop working (null or empty),
+    /// without its master NPC. Stopping is always allowed; starting waits out the job change
+    /// cooldown (<see cref="JobManager.JobChangeCooldown"/>).</summary>
+    public GameActionResult ChooseJob(string? jobId)
+    {
+        if (string.IsNullOrEmpty(jobId))
+        {
+            if (player.ActiveJobId == null) return GameActionResult.Fail("no_active_job");
+            JobManager.SetActiveJob(player, null);
+            return GameActionResult.Ok;
+        }
+        if (JobManager.GetById(jobId) is not { } job) return GameActionResult.Fail("no_job");
+        if (player.ActiveJobId == job.Id)              return GameActionResult.Fail("job_already_active");
+        if (!JobManager.CanChangeJob(player))          return GameActionResult.Fail("job_cooldown");
+        return JobManager.SetActiveJob(player, job.Id) ? GameActionResult.Ok : GameActionResult.Fail("cannot_change_job");
+    }
+
+    // ── Attributes ────────────────────────────────────────────────────────────
+
+    /// <summary>The five attributes points can go into (Stats keys).</summary>
+    public static readonly string[] Attributes = ["STR", "DEX", "END", "INT", "SPR"];
+
+    /// <summary>The character window's + and − (Wpf's Character page): +1 spends an unused point
+    /// (one per level from level 2) on <paramref name="stat"/>, −1 takes back one spent there. The
+    /// realm decides, so the points can never be more than the levels earned.</summary>
+    public GameActionResult AllocateStat(string stat, int delta)
+    {
+        string key = (stat ?? "").ToUpperInvariant();
+        if (!Attributes.Contains(key)) return GameActionResult.Fail("unknown_stat");
+        var s = player.Stats;
+        if (delta == 1)
+        {
+            if (s.UnusedPoints <= 0) return GameActionResult.Fail("no_points");
+            s.SetBonus(key, s.GetBonus(key) + 1);
+            s.UnusedPoints--;
+        }
+        else if (delta == -1)
+        {
+            if (s.GetBonus(key) <= 0) return GameActionResult.Fail("nothing_to_refund");
+            s.SetBonus(key, s.GetBonus(key) - 1);
+            s.UnusedPoints++;
+        }
+        else return GameActionResult.Fail("invalid_amount");
+        // Taking END or SPR back lowers the maximum: no more HP or MP than that.
+        player.CurrentHealth = Math.Min(player.CurrentHealth, player.MaxHealth);
+        player.CurrentMana   = Math.Min(player.CurrentMana, player.MaxMana);
+        return GameActionResult.Ok;
     }
 
     // ── Healing ───────────────────────────────────────────────────────────────

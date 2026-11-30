@@ -35,6 +35,8 @@ public static class WorldHubNames
     public const string Unequip      = nameof(Unequip);
     public const string ChangeClass  = nameof(ChangeClass);
     public const string SetActiveJob = nameof(SetActiveJob);
+    public const string ChooseJob    = nameof(ChooseJob);      // job id, or null/"" to stop (jobs window)
+    public const string AllocateStat = nameof(AllocateStat);   // "STR".."SPR", +1 or -1 (character window)
     public const string Heal         = nameof(Heal);
     public const string PickUpLoot   = nameof(PickUpLoot);   // ActionReply<PickupResult>
 

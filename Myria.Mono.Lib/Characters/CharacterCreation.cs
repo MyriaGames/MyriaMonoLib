@@ -3,6 +3,7 @@ using Myria.Lib.Core.Entities;
 using Myria.Lib.Core.Entities.Characters;
 using Myria.Lib.Core.Models;
 using Myria.Lib.Core.Services.Builder;
+using Myria.Lib.Core.Services.Manager;
 using Myria.Lib.Core.Systems.Enums;
 
 namespace Myria.Mono.Lib.Characters;
@@ -43,7 +44,7 @@ public static partial class CharacterCreation
     public static bool IsForbiddenFor(string? race, string cls) =>
         race is not null && RaceProfile.All.TryGetValue(race, out var rp) && rp.ForbiddenClasses.Contains(cls);
 
-    /// <summary>A new level-1 character with full HP and MP and its class skills. Game data must be
+    /// <summary>A new level-1 character with full HP and MP, its class skills and its starting gear. Game data must be
     /// loaded. The caller validates name, race and class first.</summary>
     public static Character CreateNew(string name, string race, string cls)
     {
@@ -65,6 +66,9 @@ public static partial class CharacterCreation
             Level        = 1,
             RaceSelected = true,
         };
+        // v0.3: the class's full starting set (Lib starting_items.json), worn where it fits, as in Wpf
+        // and the classic realm; HP and MP are filled after it, so its bonuses count.
+        StartingEquipmentService.GrantStartingEquipment(character);
         SkillFactory.UpdateSkills(character);
         character.CurrentHealth = character.MaxHealth > 0 ? character.MaxHealth : stats.BaseHealth;
         character.CurrentMana   = character.MaxMana   > 0 ? character.MaxMana   : stats.BaseMana;
