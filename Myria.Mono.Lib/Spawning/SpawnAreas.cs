@@ -47,18 +47,22 @@ public static class SpawnAreas
 
     /// <summary>A random point of the face at least <see cref="EdgeMargin"/> from its edges (rejection
     /// sampling in its bounding box), or null after a run of misses.</summary>
-    internal static Vector2? RandomPointInFace(NavMesh mesh, int faceIndex, Random rng)
+    internal static Vector2? RandomPointInFace(NavMesh mesh, int faceIndex, Random rng, float margin = EdgeMargin)
     {
         var (minX, maxX, minZ, maxZ) = Bounds(mesh, faceIndex);
         for (int attempt = 0; attempt < 30; attempt++)
         {
             var p = new Vector2(minX + (float)rng.NextDouble() * (maxX - minX),
                                 minZ + (float)rng.NextDouble() * (maxZ - minZ));
-            if (mesh.FindFaceIndex(p) == faceIndex && !mesh.Walls.IsInside(p) && DistanceToEdge(mesh, faceIndex, p) >= EdgeMargin)
-                return p;
+            if (IsStandable(mesh, faceIndex, p, margin)) return p;
         }
         return null;
     }
+
+    /// <summary>Whether a monster can stand at <paramref name="p"/>: on the face, not in a wall, at
+    /// least <paramref name="margin"/> from the face's edges.</summary>
+    internal static bool IsStandable(NavMesh mesh, int faceIndex, Vector2 p, float margin = EdgeMargin)
+        => mesh.FindFaceIndex(p) == faceIndex && !mesh.Walls.IsInside(p) && DistanceToEdge(mesh, faceIndex, p) >= margin;
 
     private static float DistanceToEdge(NavMesh mesh, int faceIndex, Vector2 p)
     {
