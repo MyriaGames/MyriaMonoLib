@@ -12,15 +12,18 @@ public class NavMesh
     public NavFace[] Faces    { get; }
     /// <summary>Town walls (world.json "walls"): solid except at their gates.</summary>
     public WallSet   Walls    { get; }
+    /// <summary>Brooks (world.json "streams"): no faces over their water, crossed at bridges.</summary>
+    public IReadOnlyList<Brook> Brooks { get; }
 
     private readonly Dictionary<(int, int), List<int>> _grid = new();
     private readonly float _cellSize;
 
-    public NavMesh(Vector2[] vertices, NavFace[] faces, float cellSize = 60f, WallSet? walls = null)
+    public NavMesh(Vector2[] vertices, NavFace[] faces, float cellSize = 60f, WallSet? walls = null, IReadOnlyList<Brook>? brooks = null)
     {
         Vertices  = vertices;
         Faces     = faces;
         Walls     = walls ?? WallSet.None;
+        Brooks    = brooks ?? [];
         _cellSize = cellSize;
         BuildGrid();
     }

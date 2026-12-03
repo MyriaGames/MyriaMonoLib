@@ -68,6 +68,19 @@ public sealed class Wall
         Gates = openings;
         Towers = towers;
     }
+
+    /// <summary>True if <paramref name="p"/> lies within the ring (the town the wall encloses).</summary>
+    public bool Encloses(Vector2 p)
+    {
+        bool inside = false;
+        for (int i = 0, j = Ring.Count - 1; i < Ring.Count; j = i++)
+        {
+            Vector2 a = Ring[i], b = Ring[j];
+            if ((a.Y > p.Y) != (b.Y > p.Y) && p.X < (b.X - a.X) * (p.Y - a.Y) / (b.Y - a.Y) + a.X)
+                inside = !inside;
+        }
+        return inside;
+    }
 }
 
 /// <summary>Every wall in the world, and the one movement rule for them: nobody walks through a wall,

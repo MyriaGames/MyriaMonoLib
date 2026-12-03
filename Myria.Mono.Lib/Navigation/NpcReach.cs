@@ -7,7 +7,8 @@ namespace Myria.Mono.Lib.Navigation;
 /// The realm's "is this NPC here?" (P4). Clients stand NPCs at spots of their own (inside the
 /// houses they build, which can sit just over a face border), so the realm can't check the
 /// client's 2.5-unit interaction range. It checks the next best thing it knows: the player is
-/// on, or within <see cref="Reach"/> of, a navmesh face of a room the NPC lives in. Good enough to
+/// on, or within <see cref="Reach"/> of, a navmesh face of a room the NPC lives in (for a walled
+/// town, any face inside its walls). Good enough to
 /// stop shopping or turning quests in from across the world.
 /// </summary>
 public sealed class NpcReach
@@ -24,12 +25,25 @@ public sealed class NpcReach
         for (int f = 0; f < mesh.Faces.Length; f++)
         {
             if (mesh.Faces[f].RoomId is not int roomId || roomById(roomId) is not { } room) continue;
+            // A walled town is the NPC's whole room: its NPCs stand along the town's paths, on faces
+            // of their own (Royas: on both sides of the brook), not only on the room's face.
+            var town = mesh.Walls.Walls.FirstOrDefault(w => w.Encloses(Centre(mesh, f)));
+            int[] reach = town is null ? [f]
+                : Enumerable.Range(0, mesh.Faces.Length).Where(g => town.Encloses(Centre(mesh, g))).ToArray();
             foreach (var npc in room.NpcRefs)
             {
                 if (!_facesByNpc.TryGetValue(npc.Id, out var faces)) _facesByNpc[npc.Id] = faces = new();
-                faces.Add(f);
+                foreach (int g in reach) if (!faces.Contains(g)) faces.Add(g);
             }
         }
+    }
+
+    private static Vector2 Centre(NavMesh mesh, int face)
+    {
+        var idx = mesh.Faces[face].VertexIndices;
+        var c = Vector2.Zero;
+        foreach (int v in idx) c += mesh.Vertices[v];
+        return c / idx.Length;
     }
 
     public bool IsNear(string npcId, Vector2 position)

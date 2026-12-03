@@ -6,7 +6,9 @@ namespace Myria.Mono.Lib.Navigation;
 public static class NavMeshLoader
 {
     // JSON DTOs
-    private sealed record MeshDto(float[][] Vertices, FaceDto[] Faces, WallDto[]? Walls);
+    private sealed record MeshDto(float[][] Vertices, FaceDto[] Faces, WallDto[]? Walls, StreamDto[]? Streams);
+    private sealed record StreamDto(string? Name, float[][] Points, float Width, BridgeDto[]? Bridges);
+    private sealed record BridgeDto(string? Name, float[] At, float[] Along, float Width);
     private sealed record WallDto(string? Name, float[][] Ring, GateDto[]? Gates, float? Thickness, float? TowerSize);
     private sealed record GateDto(string? Name, int Edge, float? At, float Width);
     private sealed record FaceDto(int[] V, int? RoomId, string? RoomName, string? Terrain,
@@ -52,7 +54,12 @@ public static class NavMeshLoader
             (w.Gates ?? []).Select(g => (g.Edge, g.At ?? 0.5f, g.Width, g.Name ?? "")),
             w.Thickness ?? 1.6f, w.TowerSize ?? 4.2f)).ToArray());
 
-        return new NavMesh(vertices, faces, walls: walls);
+        var brooks = (dto.Streams ?? []).Select(s => new Brook(s.Name ?? "",
+            s.Points.Select(p => new Vector2(p[0], p[1])).ToArray(), s.Width,
+            (s.Bridges ?? []).Select(b => new Bridge(b.Name ?? "", new Vector2(b.At[0], b.At[1]),
+                Vector2.Normalize(new Vector2(b.Along[0], b.Along[1])), b.Width)).ToArray())).ToArray();
+
+        return new NavMesh(vertices, faces, walls: walls, brooks: brooks);
     }
 
     // -----------------------------------------------------------------------
