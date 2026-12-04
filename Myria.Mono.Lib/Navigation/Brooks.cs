@@ -6,9 +6,10 @@ namespace Myria.Mono.Lib.Navigation;
 public sealed record Bridge(string Name, Vector2 At, Vector2 Along, float Width);
 
 /// <summary>
-/// A brook (world.json "streams"): a centre line and a width. The navmesh has no faces over its
-/// water, so it is crossed only where a bridge face spans it; this record is what the client needs
-/// to draw the water, the bridge and the valley around it.
+/// A brook (world.json "streams"): a centre line and a width. Where the navmesh leaves a gap for
+/// its water (in a village) it is crossed only where a bridge face spans it; elsewhere it is shallow
+/// enough to wade. This record is what the client needs to draw the water, the bridges and the
+/// valley around it.
 /// </summary>
 public sealed record Brook(string Name, IReadOnlyList<Vector2> Points, float Width, IReadOnlyList<Bridge> Bridges)
 {

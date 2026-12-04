@@ -6,7 +6,11 @@ namespace Myria.Mono.Lib.Navigation;
 public static class NavMeshLoader
 {
     // JSON DTOs
-    private sealed record MeshDto(float[][] Vertices, FaceDto[] Faces, WallDto[]? Walls, StreamDto[]? Streams);
+    private sealed record MeshDto(float[][] Vertices, FaceDto[] Faces, WallDto[]? Walls, StreamDto[]? Streams,
+                                  LakeDto[]? Lakes, ValleyDto[]? Valleys);
+    private sealed record LakeDto(string? Name, float[][] Ring, float Level);
+    private sealed record ValleyDto(string? Name, int[]? Rooms, string[]? Areas, TrailDto[]? Paths);
+    private sealed record TrailDto(string? Name, float[][] Points);
     private sealed record StreamDto(string? Name, float[][] Points, float Width, BridgeDto[]? Bridges);
     private sealed record BridgeDto(string? Name, float[] At, float[] Along, float Width);
     private sealed record WallDto(string? Name, float[][] Ring, GateDto[]? Gates, float? Thickness, float? TowerSize);
@@ -59,7 +63,14 @@ public static class NavMeshLoader
             (s.Bridges ?? []).Select(b => new Bridge(b.Name ?? "", new Vector2(b.At[0], b.At[1]),
                 Vector2.Normalize(new Vector2(b.Along[0], b.Along[1])), b.Width)).ToArray())).ToArray();
 
-        return new NavMesh(vertices, faces, walls: walls, brooks: brooks);
+        var lakes = (dto.Lakes ?? []).Select(l => new Lake(l.Name ?? "",
+            l.Ring.Select(p => new Vector2(p[0], p[1])).ToArray(), l.Level)).ToArray();
+
+        var valleys = (dto.Valleys ?? []).Select(v => new Valley(v.Name ?? "",
+            (v.Rooms ?? []).ToHashSet(), (v.Areas ?? []).ToHashSet(StringComparer.Ordinal),
+            (v.Paths ?? []).Select(t => new Trail(t.Name ?? "", t.Points.Select(p => new Vector2(p[0], p[1])).ToArray())).ToArray())).ToArray();
+
+        return new NavMesh(vertices, faces, walls: walls, brooks: brooks, lakes: lakes, valleys: valleys);
     }
 
     // -----------------------------------------------------------------------

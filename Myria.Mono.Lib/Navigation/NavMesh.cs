@@ -14,16 +14,23 @@ public class NavMesh
     public WallSet   Walls    { get; }
     /// <summary>Brooks (world.json "streams"): no faces over their water, crossed at bridges.</summary>
     public IReadOnlyList<Brook> Brooks { get; }
+    /// <summary>Lakes (world.json "lakes"): water with no faces.</summary>
+    public IReadOnlyList<Lake> Lakes { get; }
+    /// <summary>Valleys (world.json "valleys"): rooms the client shapes as one landscape.</summary>
+    public IReadOnlyList<Valley> Valleys { get; }
 
     private readonly Dictionary<(int, int), List<int>> _grid = new();
     private readonly float _cellSize;
 
-    public NavMesh(Vector2[] vertices, NavFace[] faces, float cellSize = 60f, WallSet? walls = null, IReadOnlyList<Brook>? brooks = null)
+    public NavMesh(Vector2[] vertices, NavFace[] faces, float cellSize = 60f, WallSet? walls = null, IReadOnlyList<Brook>? brooks = null,
+                   IReadOnlyList<Lake>? lakes = null, IReadOnlyList<Valley>? valleys = null)
     {
         Vertices  = vertices;
         Faces     = faces;
         Walls     = walls ?? WallSet.None;
         Brooks    = brooks ?? [];
+        Lakes     = lakes ?? [];
+        Valleys   = valleys ?? [];
         _cellSize = cellSize;
         BuildGrid();
     }

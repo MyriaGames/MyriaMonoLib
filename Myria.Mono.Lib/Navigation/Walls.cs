@@ -70,12 +70,15 @@ public sealed class Wall
     }
 
     /// <summary>True if <paramref name="p"/> lies within the ring (the town the wall encloses).</summary>
-    public bool Encloses(Vector2 p)
+    public bool Encloses(Vector2 p) => InRing(Ring, p);
+
+    /// <summary>True if <paramref name="p"/> lies within the polygon <paramref name="ring"/>.</summary>
+    public static bool InRing(IReadOnlyList<Vector2> ring, Vector2 p)
     {
         bool inside = false;
-        for (int i = 0, j = Ring.Count - 1; i < Ring.Count; j = i++)
+        for (int i = 0, j = ring.Count - 1; i < ring.Count; j = i++)
         {
-            Vector2 a = Ring[i], b = Ring[j];
+            Vector2 a = ring[i], b = ring[j];
             if ((a.Y > p.Y) != (b.Y > p.Y) && p.X < (b.X - a.X) * (p.Y - a.Y) / (b.Y - a.Y) + a.X)
                 inside = !inside;
         }
