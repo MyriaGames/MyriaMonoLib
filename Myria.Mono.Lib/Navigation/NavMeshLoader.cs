@@ -14,9 +14,9 @@ public static class NavMeshLoader
     private sealed record TrailDto(string? Name, float[][] Points);
     private sealed record StreamDto(string? Name, float[][] Points, float Width, BridgeDto[]? Bridges);
     private sealed record BridgeDto(string? Name, float[] At, float[] Along, float Width);
-    private sealed record WallDto(string? Name, float[][] Ring, GateDto[]? Gates, float? Thickness, float? TowerSize);
-    private sealed record GateDto(string? Name, int Edge, float? At, float Width);
-    private sealed record FaceDto(int[] V, int? RoomId, string? RoomName, string? Terrain,
+    private sealed record WallDto(string? Name, float[][] Ring, GateDto[]? Gates, float? Thickness, float? TowerSize, bool? Open, string? Kind);
+    private sealed record GateDto(string? Name, int Edge, float? At, float Width, bool? Closed);
+    private sealed record FaceDto(int[] V, int? RoomId, string? RoomName, string? Terrain, float? Level,
                                   NpcPlacementDto[]? Npcs, GatherNodeDto[]? GatherNodes);
     private sealed record NpcPlacementDto(string Id, float X, float Z);
     private sealed record GatherNodeDto(string Type, string Label, float X, float Z);
@@ -47,6 +47,7 @@ public static class NavMeshLoader
             RoomId        = f.RoomId,
             RoomName      = f.RoomName ?? "",
             Terrain       = f.Terrain  ?? "grass",
+            Level         = f.Level,
             NpcPlacements = f.Npcs?.Select(n => new NpcPlacement(n.Id, n.X, n.Z)).ToArray()
                             ?? [],
             GatherNodes   = f.GatherNodes?.Select(g => new GatherNodePlacement(
@@ -57,9 +58,9 @@ public static class NavMeshLoader
         ComputePortals(faces);
 
         var walls = new WallSet((dto.Walls ?? []).Select(w => new Wall(w.Name ?? "",
-            w.Ring.Select(c => new Vector2(c[0], c[1])).ToArray(),
-            (w.Gates ?? []).Select(g => (g.Edge, g.At ?? 0.5f, g.Width, g.Name ?? "")),
-            w.Thickness ?? 1.6f, w.TowerSize ?? 4.2f)).ToArray());
+            w.Ring.Select(c => new Vector2(c[0], c[1])).ToArray(), !(w.Open ?? false),
+            (w.Gates ?? []).Select(g => (g.Edge, g.At ?? 0.5f, g.Width, g.Name ?? "", g.Closed ?? false)),
+            w.Thickness ?? 1.6f, w.TowerSize ?? 4.2f, kind: w.Kind ?? Wall.TownKind)).ToArray());
 
         var brooks = (dto.Streams ?? []).Select(s => new Brook(s.Name ?? "",
             s.Points.Select(p => new Vector2(p[0], p[1])).ToArray(), s.Width,

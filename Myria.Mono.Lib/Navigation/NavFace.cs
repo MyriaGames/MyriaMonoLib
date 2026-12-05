@@ -19,6 +19,9 @@ public class NavFace
     public int?           RoomId         { get; init; }
     public string         RoomName       { get; init; } = "";
     public string         Terrain        { get; init; } = "grass";
+    /// <summary>A terrace (world.json "level"): the face's ground lies level at this height (the
+    /// client's landscape). Null: it follows its corners.</summary>
+    public float?         Level          { get; init; }
     public NpcPlacement[]      NpcPlacements  { get; init; } = [];
     public GatherNodePlacement[] GatherNodes  { get; init; } = [];
 
