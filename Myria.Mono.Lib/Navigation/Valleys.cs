@@ -31,3 +31,8 @@ public sealed record Valley(string Name, IReadOnlySet<int> Rooms, IReadOnlySet<s
     /// <summary>Whether <paramref name="face"/> is part of this valley.</summary>
     public bool Contains(NavFace face) => face.RoomId is int id ? Rooms.Contains(id) : Areas.Contains(face.RoomName.Trim());
 }
+
+/// <summary>The ground's heights (visual only; the navmesh is flat): <paramref name="Heights"/> per
+/// vertex (NaN where the client shapes the ground itself, a valley's), and the
+/// <paramref name="Peaks"/> (x, z, height) the mountains between the faces rise toward.</summary>
+public sealed record Landscape(IReadOnlyList<float> Heights, IReadOnlyList<Vector3> Peaks);

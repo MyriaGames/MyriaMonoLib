@@ -7,7 +7,8 @@ public static class NavMeshLoader
 {
     // JSON DTOs
     private sealed record MeshDto(float[][] Vertices, FaceDto[] Faces, WallDto[]? Walls, StreamDto[]? Streams,
-                                  LakeDto[]? Lakes, ValleyDto[]? Valleys);
+                                  LakeDto[]? Lakes, ValleyDto[]? Valleys, LandscapeDto? Landscape);
+    private sealed record LandscapeDto(float[][]? Peaks);
     private sealed record LakeDto(string? Name, float[][] Ring, float Level);
     private sealed record ValleyDto(string? Name, int[]? Rooms, string[]? Areas, TrailDto[]? Paths);
     private sealed record TrailDto(string? Name, float[][] Points);
@@ -37,6 +38,8 @@ public static class NavMeshLoader
         var vertices = dto.Vertices
             .Select(v => new Vector2(v[0], v[1]))
             .ToArray();
+        // An optional third number: the corner's ground height (the client's landscape).
+        var heights = dto.Vertices.Select(v => v.Length > 2 ? v[2] : float.NaN).ToArray();
 
         var faces = dto.Faces.Select(f => new NavFace
         {
@@ -70,7 +73,11 @@ public static class NavMeshLoader
             (v.Rooms ?? []).ToHashSet(), (v.Areas ?? []).ToHashSet(StringComparer.Ordinal),
             (v.Paths ?? []).Select(t => new Trail(t.Name ?? "", t.Points.Select(p => new Vector2(p[0], p[1])).ToArray())).ToArray())).ToArray();
 
-        return new NavMesh(vertices, faces, walls: walls, brooks: brooks, lakes: lakes, valleys: valleys);
+        var landscape = dto.Landscape is { } l
+            ? new Landscape(heights, (l.Peaks ?? []).Select(p => new Vector3(p[0], p[1], p[2])).ToArray())
+            : null;
+
+        return new NavMesh(vertices, faces, walls: walls, brooks: brooks, lakes: lakes, valleys: valleys, landscape: landscape);
     }
 
     // -----------------------------------------------------------------------

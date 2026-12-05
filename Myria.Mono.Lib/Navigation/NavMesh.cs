@@ -18,12 +18,16 @@ public class NavMesh
     public IReadOnlyList<Lake> Lakes { get; }
     /// <summary>Valleys (world.json "valleys"): rooms the client shapes as one landscape.</summary>
     public IReadOnlyList<Valley> Valleys { get; }
+    /// <summary>The landscape (world.json corner heights and "landscape"): the ground's heights, for
+    /// the client. Null: none.</summary>
+    public Landscape? Landscape { get; }
 
     private readonly Dictionary<(int, int), List<int>> _grid = new();
     private readonly float _cellSize;
 
     public NavMesh(Vector2[] vertices, NavFace[] faces, float cellSize = 60f, WallSet? walls = null, IReadOnlyList<Brook>? brooks = null,
-                   IReadOnlyList<Lake>? lakes = null, IReadOnlyList<Valley>? valleys = null)
+                   IReadOnlyList<Lake>? lakes = null, IReadOnlyList<Valley>? valleys = null,
+                   Landscape? landscape = null)
     {
         Vertices  = vertices;
         Faces     = faces;
@@ -31,6 +35,7 @@ public class NavMesh
         Brooks    = brooks ?? [];
         Lakes     = lakes ?? [];
         Valleys   = valleys ?? [];
+        Landscape = landscape;
         _cellSize = cellSize;
         BuildGrid();
     }
